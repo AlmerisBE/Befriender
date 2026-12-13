@@ -35,6 +35,7 @@ public class BefrienderPluginTests {
         var mockContextMenu = Substitute.For<IContextMenu>();
         var mockNamePlateGui = Substitute.For<INamePlateGui>();
         var mockCondition = Substitute.For<ICondition>();
+        var mockPlayerState = Substitute.For<IPlayerState>();
 
         var exception = Record.Exception(() => new BefrienderPlugin(
             mockPluginInterface,
@@ -53,7 +54,8 @@ public class BefrienderPluginTests {
             mockGameGui,
             mockContextMenu,
             mockNamePlateGui,
-            mockCondition));
+            mockCondition,
+            mockPlayerState));
 
         Assert.Null(exception);
     }

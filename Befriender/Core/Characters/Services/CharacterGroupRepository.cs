@@ -2,27 +2,45 @@
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Characters.Models;
+using Befriender.Core.Migrations.Contracts;
+using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 
-public class CharacterGroupRepository : ICharacterGroupRepository {
+public class CharacterGroupRepository : ICharacterGroupRepository, IDisposable {
     private List<CharacterGroup> groups = new();
     private readonly object lockObj = new();
     private ICharacterGroupStorage storage;
     private ICharacterIdentityService identityService;
+    private IClientState? clientState;
+    private IMigrationService? migrationService;
     private string loadedCharacterId = string.Empty;
 
     public event Action? CacheCleared;
 
-    public CharacterGroupRepository(ICharacterGroupStorage storage, ICharacterIdentityService identityService) {
+    public CharacterGroupRepository(
+        ICharacterGroupStorage storage,
+        ICharacterIdentityService identityService,
+        IClientState? clientState = null,
+        IMigrationService? migrationService = null) {
+
         this.storage = storage;
         this.identityService = identityService;
+        this.clientState = clientState;
+        this.migrationService = migrationService;
+
+        if (this.clientState != null) this.clientState.Logout += this.OnLogout;
+    }
+
+    private void OnLogout(int type, int code) {
+        this.ClearCache();
     }
 
     private void EnsureLoaded() {
         var currentId = this.identityService.GetCurrentCharacterId();
         if (!string.IsNullOrEmpty(currentId) && this.loadedCharacterId != currentId) {
+            this.migrationService?.RunMigrations(currentId);
             this.groups = this.storage.Load(currentId).ToList();
             this.loadedCharacterId = currentId;
         }
@@ -91,7 +109,7 @@ public class CharacterGroupRepository : ICharacterGroupRepository {
 
     public void Save() {
         lock (this.lockObj) {
-            this.storage.Save(this.loadedCharacterId, this.groups);
+            if (!string.IsNullOrEmpty(this.loadedCharacterId)) this.storage.Save(this.loadedCharacterId, this.groups);
         }
     }
 
@@ -101,5 +119,9 @@ public class CharacterGroupRepository : ICharacterGroupRepository {
             this.loadedCharacterId = string.Empty;
         }
         this.CacheCleared?.Invoke();
+    }
+
+    public void Dispose() {
+        if (this.clientState != null) this.clientState.Logout -= this.OnLogout;
     }
 }

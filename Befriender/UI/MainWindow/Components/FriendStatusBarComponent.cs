@@ -16,6 +16,11 @@ public class FriendStatusBarComponent : IDisposable {
     private ICharacterSource? friendSource;
 
     private DateTime lastSyncTime = DateTime.MinValue;
+    private int onlineCount;
+    private int vanillaCount;
+    private int unsynchronizedCount;
+    private int deletedCount;
+    private int totalCount;
 
     public FriendStatusBarComponent(ICharacterRegistry registry, IEnumerable<ICharacterSource> sources, ILocalizationService loc) {
         this.registry = registry;
@@ -23,79 +28,69 @@ public class FriendStatusBarComponent : IDisposable {
 
         this.friendSource = sources.FirstOrDefault(s => s.Name == "FriendList");
         this.registry.RegistryUpdated += this.OnRegistryUpdated;
+
+        this.RecalculateCounts();
     }
 
     private void OnRegistryUpdated() {
         this.lastSyncTime = DateTime.Now;
+        this.RecalculateCounts();
+    }
+
+    private void RecalculateCounts() {
+        var allCharacters = this.registry.GetAllCharacters();
+
+        int online = 0, vanilla = 0, unsynchronized = 0, deleted = 0;
+        foreach (var c in allCharacters) {
+            bool isDeleted = string.IsNullOrEmpty(c.Name);
+            bool isVanilla = this.friendSource != null && c.ActiveSourceIds.Contains(this.friendSource.SourceId);
+
+            if (isVanilla && !isDeleted) {
+                vanilla++;
+                if (c.IsOnline) online++;
+            }
+
+            if (!c.IsActivelyTracked && !isDeleted) unsynchronized++;
+            if (isDeleted) deleted++;
+        }
+
+        this.onlineCount = online;
+        this.vanillaCount = vanilla;
+        this.unsynchronizedCount = unsynchronized;
+        this.deletedCount = deleted;
+        this.totalCount = allCharacters.Count;
     }
 
     public void Draw() {
         if (ImGuiComponents.IconButton(FontAwesomeIcon.AddressBook)) {
             unsafe {
                 var uiModule = UIModule.Instance();
-                if (uiModule != null) {
-                    uiModule->ExecuteMainCommand(13);
-                }
+                if (uiModule != null) uiModule->ExecuteMainCommand(13);
             }
         }
 
-        if (ImGui.IsItemHovered()) {
-            ImGui.SetTooltip(this.loc.Translate("Tooltip_OpenNativeList"));
-        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.loc.Translate("Tooltip_OpenNativeList"));
 
         ImGui.SameLine();
 
-        var allCharacters = this.registry.GetAllCharacters();
-
-        int onlineCount = 0, vanillaCount = 0, unsynchronizedCount = 0, deletedCount = 0;
-        foreach (var c in allCharacters) {
-            bool isDeleted = string.IsNullOrEmpty(c.Name);
-            bool isVanilla = this.friendSource != null && c.ActiveSourceIds.Contains(this.friendSource.SourceId);
-
-            if (isVanilla && !isDeleted) {
-                vanillaCount++;
-                if (c.IsOnline) {
-                    onlineCount++;
-                }
-            }
-            if (!c.IsActivelyTracked && !isDeleted) {
-                unsynchronizedCount++;
-            }
-
-            if (isDeleted) {
-                deletedCount++;
-            }
-        }
-
-        // On consulte dynamiquement la source concernée
         bool isCurrentlySyncing = (this.friendSource != null && this.friendSource.IsSyncing) || this.lastSyncTime == DateTime.MinValue;
 
         string syncText;
-        if (isCurrentlySyncing) {
-            syncText = this.loc.Translate("Status_Scanning");
-        }
+        if (isCurrentlySyncing) syncText = this.loc.Translate("Status_Scanning");
         else {
             var diff = DateTime.Now - this.lastSyncTime;
             string timeStr;
 
-            if (diff.TotalDays >= 1) {
-                timeStr = this.loc.Translate("Status_DaysAgo", (int)diff.TotalDays);
-            }
-            else if (diff.TotalHours >= 1) {
-                timeStr = this.loc.Translate("Status_HoursAgo", (int)diff.TotalHours);
-            }
-            else if (diff.TotalMinutes >= 1) {
-                timeStr = this.loc.Translate("Status_MinutesAgo", (int)diff.TotalMinutes);
-            }
-            else {
-                timeStr = this.loc.Translate("Status_JustNow");
-            }
+            if (diff.TotalDays >= 1) timeStr = this.loc.Translate("Status_DaysAgo", (int)diff.TotalDays);
+            else if (diff.TotalHours >= 1) timeStr = this.loc.Translate("Status_HoursAgo", (int)diff.TotalHours);
+            else if (diff.TotalMinutes >= 1) timeStr = this.loc.Translate("Status_MinutesAgo", (int)diff.TotalMinutes);
+            else timeStr = this.loc.Translate("Status_JustNow");
 
             syncText = this.loc.Translate("Status_LastSync", timeStr);
         }
 
-        var compactText = this.loc.Translate("Status_CompactCounts", syncText, onlineCount, allCharacters.Count);
-        var tooltipText = this.loc.Translate("Status_TooltipCounts", onlineCount, vanillaCount, unsynchronizedCount, deletedCount, allCharacters.Count);
+        var compactText = this.loc.Translate("Status_CompactCounts", syncText, this.onlineCount, this.totalCount);
+        var tooltipText = this.loc.Translate("Status_TooltipCounts", this.onlineCount, this.vanillaCount, this.unsynchronizedCount, this.deletedCount, this.totalCount);
 
         var textSize = ImGui.CalcTextSize(compactText);
         var rightAlignPos = ImGui.GetWindowWidth() - textSize.X - (ImGui.GetStyle().WindowPadding.X * 2);
@@ -103,9 +98,7 @@ public class FriendStatusBarComponent : IDisposable {
         ImGui.SetCursorPosX(Math.Max(rightAlignPos, ImGui.GetCursorPosX()));
         ImGui.Text(compactText);
 
-        if (ImGui.IsItemHovered()) {
-            ImGui.SetTooltip(tooltipText);
-        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tooltipText);
     }
 
     public void Dispose() {

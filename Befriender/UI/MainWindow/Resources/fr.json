@@ -177,5 +177,6 @@
   "Column_FreeCompany": "Compagnie libre",
   "Column_ClientLanguages": "Langues du client",
   "Column_GrandCompany": "Grande compagnie",
-  "Column_DateAdded": "Date d'ajout"
+  "Column_DateAdded": "Date d'ajout",
+  "Section_WorldHistory": "Historique des mondes d'origine"
 }

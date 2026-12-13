@@ -66,7 +66,6 @@ public unsafe class NaviMapOverlayWindow : Window {
         }
 
         if (!this.IsOpen) this.IsOpen = true;
-
         if (!this.configService.GetConfig().ShowFriendsOnMinimap) return false;
         if (!this.clientState.IsLoggedIn) return false;
         if (this.objectTable.LocalPlayer == null) return false;
@@ -129,7 +128,7 @@ public unsafe class NaviMapOverlayWindow : Window {
     }
 
     public override void Draw() {
-        var nearbyIds = this.proximityService.GetNearbyFriendIds();
+        var nearbyIds = this.proximityService.GetNearbyCharacterIds();
         if (nearbyIds.Count == 0) {
             this.frameRequiresLog = false;
             return;
@@ -152,7 +151,6 @@ public unsafe class NaviMapOverlayWindow : Window {
 
         var drawList = ImGui.GetWindowDrawList();
         var center = new Vector2(mapX + (mapWidth / 2f), mapY + (mapWidth / 2f));
-
         center.Y -= 5f * scale;
 
         float rotation = 0f;
@@ -177,11 +175,8 @@ public unsafe class NaviMapOverlayWindow : Window {
                 if (mapResNode != null) {
                     var mapComp = mapResNode->GetComponent();
                     if (mapComp != null) {
-                        // Crucial: Use GetImageNodeById to query the dedicated array, bypassing standard ULD tree limits
                         var imageNode = mapComp->GetImageNodeById(6);
-                        if (imageNode != null) {
-                            zoom = imageNode->AtkResNode.ScaleX;
-                        }
+                        if (imageNode != null) zoom = imageNode->AtkResNode.ScaleX;
                     }
                 }
             }
@@ -194,10 +189,10 @@ public unsafe class NaviMapOverlayWindow : Window {
         float maxRadius = mapWidth * 0.315f;
 
         var color = ImGui.GetColorU32(this.themeService.CurrentPalette.StatusFallbackOnline);
-        var friends = this.registry.GetAllCharacters().Where(c => nearbyIds.Contains(c.ContentId));
+        var friends = this.registry.GetAllCharacters().Where(c => nearbyIds.Contains(c.Id)).ToList();
 
         if (this.frameRequiresLog) {
-            this.pluginLog.Debug($"[NaviMapOverlay] Rendering {friends.Count()} friends. Center: {center}, Rotation: {rotation}, Zoom: {zoom}, SizeFactor: {sizeFactor}, IsLocked: {isLocked}");
+            this.pluginLog.Debug($"[NaviMapOverlay] Rendering {friends.Count} friends. Center: {center}, Rotation: {rotation}, Zoom: {zoom}, SizeFactor: {sizeFactor}, IsLocked: {isLocked}");
         }
 
         foreach (var friend in friends) {

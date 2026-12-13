@@ -177,5 +177,6 @@
   "Column_FreeCompany": "フリーカンパニー",
   "Column_ClientLanguages": "クライアント言語",
   "Column_GrandCompany": "グランドカンパニー",
-  "Column_DateAdded": "追加日"
+  "Column_DateAdded": "追加日",
+  "Section_WorldHistory": "ホームワールド履歴"
 }

@@ -177,5 +177,6 @@
   "Column_FreeCompany": "Freie Gesellschaft",
   "Column_ClientLanguages": "Client-Sprachen",
   "Column_GrandCompany": "Staatliche Gesellschaft",
-  "Column_DateAdded": "Hinzugefügt am"
+  "Column_DateAdded": "Hinzugefügt am",
+  "Section_WorldHistory": "Stammwelt-Historie"
 }

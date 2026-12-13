@@ -8,7 +8,7 @@ using System.Numerics;
 public interface IProximityService {
     event Action<IEnumerable<Character>>? CharactersDeparted;
 
-    bool IsFriendNearby(ulong contentId);
-    IReadOnlyList<ulong> GetNearbyFriendIds();
+    bool IsCharacterNearby(Guid characterId);
+    IReadOnlyCollection<Guid> GetNearbyCharacterIds();
     (float Distance, string CardinalDirectionKey)? GetSpatialRelation(Vector3 targetPosition);
 }

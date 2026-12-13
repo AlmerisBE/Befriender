@@ -13,6 +13,9 @@ using System.Linq;
 using System.Numerics;
 
 public class ConfigTab : ITab {
+    private static readonly VirtualKey[] AvailableKeys = Enum.GetValues<VirtualKey>();
+    private static readonly string[] AvailableKeyNames = AvailableKeys.Select(k => k.ToString()).ToArray();
+
     private IConfigurationService configurationService;
     private ILocalizationService loc;
     private IThemeService themeService;
@@ -24,7 +27,13 @@ public class ConfigTab : ITab {
     public int Order => 40;
     public bool IsProfilePanelOpen => false;
 
-    public ConfigTab(IConfigurationService configurationService, ILocalizationService loc, IThemeService themeService, GroupManagementComponent groupComponent, TagManagementComponent tagComponent) {
+    public ConfigTab(
+        IConfigurationService configurationService,
+        ILocalizationService loc,
+        IThemeService themeService,
+        GroupManagementComponent groupComponent,
+        TagManagementComponent tagComponent) {
+
         this.configurationService = configurationService;
         this.loc = loc;
         this.themeService = themeService;
@@ -72,9 +81,7 @@ public class ConfigTab : ITab {
         var themeArray = themes.ToArray();
         int currentIndex = Math.Max(0, Array.IndexOf(themeArray, this.themeService.CurrentThemeName));
 
-        if (ImGui.Combo(this.loc.Translate("Config_Theme"), ref currentIndex, themeArray, themeArray.Length)) {
-            this.themeService.SetTheme(themeArray[currentIndex]);
-        }
+        if (ImGui.Combo(this.loc.Translate("Config_Theme"), ref currentIndex, themeArray, themeArray.Length)) this.themeService.SetTheme(themeArray[currentIndex]);
 
         ImGui.Spacing();
         ImGui.Text(this.loc.Translate("Config_ThemesDirectory"));
@@ -125,20 +132,14 @@ public class ConfigTab : ITab {
         int min = config.MinSyncIntervalMinutes;
         if (ImGui.SliderInt(this.loc.Translate("Config_MinInterval"), ref min, 5, 45)) {
             config.MinSyncIntervalMinutes = min;
-            if (config.MaxSyncIntervalMinutes - min < 15) {
-                config.MaxSyncIntervalMinutes = min + 15;
-            }
-
+            if (config.MaxSyncIntervalMinutes - min < 15) config.MaxSyncIntervalMinutes = min + 15;
             configChanged = true;
         }
 
         int max = config.MaxSyncIntervalMinutes;
         if (ImGui.SliderInt(this.loc.Translate("Config_MaxInterval"), ref max, 20, 60)) {
             config.MaxSyncIntervalMinutes = max;
-            if (max - config.MinSyncIntervalMinutes < 15) {
-                config.MinSyncIntervalMinutes = max - 15;
-            }
-
+            if (max - config.MinSyncIntervalMinutes < 15) config.MinSyncIntervalMinutes = max - 15;
             configChanged = true;
         }
 
@@ -228,20 +229,14 @@ public class ConfigTab : ITab {
             configChanged = true;
         }
 
-        var keys = Enum.GetValues<VirtualKey>();
-        var keyNames = keys.Select(k => k.ToString()).ToArray();
-        int currentKeyIndex = Array.IndexOf(keys, config.Hotkey);
-        if (currentKeyIndex < 0) {
-            currentKeyIndex = 0;
-        }
+        int currentKeyIndex = Array.IndexOf(AvailableKeys, config.Hotkey);
+        if (currentKeyIndex < 0) currentKeyIndex = 0;
 
-        if (ImGui.Combo(this.loc.Translate("Config_Hotkey"), ref currentKeyIndex, keyNames, keyNames.Length)) {
-            config.Hotkey = keys[currentKeyIndex];
+        if (ImGui.Combo(this.loc.Translate("Config_Hotkey"), ref currentKeyIndex, AvailableKeyNames, AvailableKeyNames.Length)) {
+            config.Hotkey = AvailableKeys[currentKeyIndex];
             configChanged = true;
         }
 
-        if (configChanged) {
-            this.configurationService.Save();
-        }
+        if (configChanged) this.configurationService.Save();
     }
 }

@@ -2,6 +2,7 @@
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Localization.Contracts;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Gui.ContextMenu;
 using Dalamud.Plugin.Services;
 using System;
@@ -32,29 +33,34 @@ public class ContextMenuService : IDisposable {
 
         string name = target.TargetName;
         uint homeWorldId = target.TargetHomeWorld.RowId;
-
         if (string.IsNullOrWhiteSpace(name) || homeWorldId == 0) return;
 
-        var existing = this.registry.GetAllCharacters().FirstOrDefault(c =>
-            string.Equals(c.Name, name, StringComparison.Ordinal) && c.HomeWorldId == homeWorldId);
+        ulong contentId = this.ResolveTargetContentId(target);
+
+        var existing = this.registry.GetAllCharacters().FirstOrDefault(c => c.IsSameIdentity(contentId, name, homeWorldId));
 
         if (existing == null || !existing.IsActivelyTracked) {
             args.AddMenuItem(new MenuItem {
                 Name = this.loc.Translate("Action_AddToBefriender"),
-                OnClicked = (a) => this.OnAddClicked(target)
+                OnClicked = _ => this.OnAddClicked(contentId, name, homeWorldId)
             });
         }
     }
 
-    private void OnAddClicked(MenuTargetDefault target) {
-        string name = target.TargetName;
-        uint homeWorldId = target.TargetHomeWorld.RowId;
-        uint locationId = this.clientState.TerritoryType;
+    private unsafe ulong ResolveTargetContentId(MenuTargetDefault target) {
+        if (target.TargetContentId > 0) return target.TargetContentId;
 
-        // We pass 0 for contentId because the native FFXIV client does not securely broadcast
-        // the ContentId of nearby untracked players (reading memory here yields garbage values).
-        // The registry will seamlessly fallback to identifying the contact by Name + HomeWorldId.
-        this.registry.TryAddManualCharacter(0, name, homeWorldId, locationId);
+        if (target.TargetObject is IPlayerCharacter pc && pc.Address != nint.Zero) {
+            var nativeChar = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)pc.Address;
+            if (nativeChar != null && nativeChar->ContentId > 0) return nativeChar->ContentId;
+        }
+
+        return 0;
+    }
+
+    private void OnAddClicked(ulong contentId, string name, uint homeWorldId) {
+        uint locationId = this.clientState.TerritoryType;
+        this.registry.TryAddManualCharacter(contentId, name, homeWorldId, locationId);
     }
 
     public void Dispose() {

@@ -14,7 +14,7 @@ public class Character {
     public byte Tribe { get; set; }
     public byte Gender { get; set; }
 
-    // --- Volatile MMO Data (Updated by sources depending on priority) ---
+    // --- Volatile MMO Data ---
     public uint CurrentWorldId { get; set; }
     public byte JobId { get; set; }
     public byte Level { get; set; }
@@ -38,6 +38,7 @@ public class Character {
     public Guid? CustomGroupId { get; set; }
     public List<Guid> Tags { get; set; } = new();
     public List<string> PreviousNames { get; set; } = new();
+    public List<uint> PreviousHomeWorldIds { get; set; } = new();
     public string Notes { get; set; } = string.Empty;
     public bool IsFantasiaDetected { get; set; }
     public bool IsMarkedForRemoval { get; set; }
@@ -49,8 +50,32 @@ public class Character {
     public bool IsActivelyTracked => this.ActiveSourceIds.Count > 0;
 
     public bool IsSameIdentity(ulong otherContentId, string otherName, uint otherHomeWorldId) {
-        if (this.ContentId > 0 && otherContentId > 0 && this.ContentId == otherContentId) return true;
-        if (this.HomeWorldId == otherHomeWorldId && string.Equals(this.Name, otherName, StringComparison.OrdinalIgnoreCase)) return true;
+        // When both ContentIds are known, ContentId is the sole authoritative discriminator
+        if (this.ContentId > 0 && otherContentId > 0) return this.ContentId == otherContentId;
+        if (this.HomeWorldId == otherHomeWorldId && !string.IsNullOrWhiteSpace(otherName) && string.Equals(this.Name, otherName, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
+    }
+
+    public bool ReconcileIdentity(ulong incomingContentId, string incomingName, uint incomingHomeWorldId) {
+        bool changed = false;
+
+        if (incomingContentId > 0 && this.ContentId != incomingContentId) {
+            this.ContentId = incomingContentId;
+            changed = true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(incomingName) && !string.Equals(this.Name, incomingName, StringComparison.Ordinal)) {
+            if (!string.IsNullOrEmpty(this.Name) && !this.PreviousNames.Contains(this.Name)) this.PreviousNames.Add(this.Name);
+            this.Name = incomingName;
+            changed = true;
+        }
+
+        if (incomingHomeWorldId > 0 && this.HomeWorldId != incomingHomeWorldId) {
+            if (this.HomeWorldId > 0 && !this.PreviousHomeWorldIds.Contains(this.HomeWorldId)) this.PreviousHomeWorldIds.Add(this.HomeWorldId);
+            this.HomeWorldId = incomingHomeWorldId;
+            changed = true;
+        }
+
+        return changed;
     }
 }

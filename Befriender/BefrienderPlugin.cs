@@ -41,7 +41,8 @@ public sealed class BefrienderPlugin : IDalamudPlugin {
         IGameGui gameGui,
         IContextMenu contextMenu,
         INamePlateGui namePlateGui,
-        ICondition condition) {
+        ICondition condition,
+        IPlayerState playerState) {
 
         this.pluginInterface = pluginInterface;
         this.windowSystem = new WindowSystem("Befriender");
@@ -65,6 +66,7 @@ public sealed class BefrienderPlugin : IDalamudPlugin {
         services.AddSingleton(contextMenu);
         services.AddSingleton(namePlateGui);
         services.AddSingleton(condition);
+        services.AddSingleton(playerState);
 
         services.AddPluginFeatures();
 
@@ -85,9 +87,7 @@ public sealed class BefrienderPlugin : IDalamudPlugin {
         ipcProvider.Initialize();
 
         var windows = this.serviceProvider.GetServices<Window>();
-        foreach (var window in windows) {
-            this.windowSystem.AddWindow(window);
-        }
+        foreach (var window in windows) this.windowSystem.AddWindow(window);
 
         this.pluginInterface.UiBuilder.Draw += this.windowSystem.Draw;
         this.pluginInterface.UiBuilder.OpenConfigUi += this.OnOpenConfigUi;

@@ -2,48 +2,34 @@
 
 using Befriender.Core.GameData.Contracts;
 using Dalamud.Plugin.Services;
-using System;
 
-public class LocalPlayerContext : ILocalPlayerContext, IDisposable {
-    private IObjectTable objectTable;
-    private IClientState clientState;
-    private ulong cachedContentId;
+public class LocalPlayerContext : ILocalPlayerContext {
+    private IPlayerState playerState;
 
-    public LocalPlayerContext(IObjectTable objectTable, IClientState clientState) {
-        this.objectTable = objectTable;
-        this.clientState = clientState;
-
-        this.clientState.Logout += this.OnLogout;
-    }
-
-    private void OnLogout(int type, int code) {
-        this.cachedContentId = 0;
+    public LocalPlayerContext(IPlayerState playerState) {
+        this.playerState = playerState;
     }
 
     public ulong GetLocalContentId() {
-        if (this.cachedContentId != 0) return this.cachedContentId;
-
-        var localPlayer = this.objectTable.LocalPlayer;
-        if (localPlayer == null) return 0;
-
-        // Generate a strictly deterministic 64-bit ID based on the globally unique Name + HomeWorld
-        // This elegantly bypasses native memory layout volatility which yields garbage AccountIds.
-        string identityKey = $"{localPlayer.Name.TextValue}@{localPlayer.HomeWorld.RowId}";
-        this.cachedContentId = this.GenerateStableHash(identityKey);
-
-        return this.cachedContentId;
+        return this.playerState.IsLoaded ? this.playerState.ContentId : 0;
     }
 
-    private ulong GenerateStableHash(string str) {
-        ulong hash = 14695981039346656037; // FNV offset basis
-        foreach (char c in str) {
+    public ulong GetLegacyLocalHash() {
+        if (!this.playerState.IsLoaded || string.IsNullOrWhiteSpace(this.playerState.CharacterName)) return 0;
+
+        string identityKey = $"{this.playerState.CharacterName}@{this.playerState.HomeWorld.RowId}";
+        ulong hash = 14695981039346656037;
+        foreach (char c in identityKey) {
             hash ^= c;
-            hash *= 1099511628211; // FNV prime
+            hash *= 1099511628211;
         }
         return hash;
     }
 
-    public void Dispose() {
-        this.clientState.Logout -= this.OnLogout;
+    public bool IsVisitingAnotherWorld() {
+        if (!this.playerState.IsLoaded) return false;
+        uint current = this.playerState.CurrentWorld.RowId;
+        uint home = this.playerState.HomeWorld.RowId;
+        return current > 0 && home > 0 && current != home;
     }
 }

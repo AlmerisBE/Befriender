@@ -12,9 +12,11 @@ using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 public class ProximityService : IProximityService, IDisposable {
     public event Action<IEnumerable<Character>>? CharactersDeparted;
+
     private ICharacterRegistry registry;
     private IObjectTable objectTable;
     private IClientState clientState;
@@ -47,33 +49,36 @@ public class ProximityService : IProximityService, IDisposable {
         this.gameDataService = gameDataService;
 
         this.framework.Update += this.OnFrameworkUpdate;
+        this.clientState.Logout += this.OnLogout;
+    }
+
+    private void OnLogout(int type, int code) {
+        this.currentlyNearbyIds = new HashSet<Guid>();
+        this.lastScanTime = DateTime.MinValue;
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
         var now = DateTime.Now;
-        if ((now - this.lastScanTime).TotalSeconds < 2.0) {
-            return;
-        }
+        if ((now - this.lastScanTime).TotalSeconds < 2.0) return;
 
         this.lastScanTime = now;
 
         var config = this.configService.GetConfig();
         if (!config.EnableProximityDetection) {
-            if (this.currentlyNearbyIds.Count > 0) {
-                this.currentlyNearbyIds.Clear();
-            }
+            if (this.currentlyNearbyIds.Count > 0) this.currentlyNearbyIds = new HashSet<Guid>();
             return;
         }
 
         var localPlayer = this.objectTable.LocalPlayer;
-        if (localPlayer == null) {
-            return;
-        }
+        if (localPlayer == null) return;
 
         var allCharacters = this.registry.GetAllCharacters();
-        var lookup = new Dictionary<(string, uint), Character>();
+        var contentIdLookup = new Dictionary<ulong, Character>();
+        var nameWorldLookup = new Dictionary<(string, uint), Character>();
+
         foreach (var c in allCharacters) {
-            lookup[(c.Name, c.HomeWorldId)] = c;
+            if (c.ContentId > 0) contentIdLookup[c.ContentId] = c;
+            if (!string.IsNullOrEmpty(c.Name) && c.HomeWorldId > 0) nameWorldLookup[(c.Name, c.HomeWorldId)] = c;
         }
 
         uint currentTerritory = this.clientState.TerritoryType;
@@ -84,9 +89,16 @@ public class ProximityService : IProximityService, IDisposable {
         bool hasServerLocation = isStandardTerritory;
 
         if (!isStandardTerritory) {
+            ulong localContentId = 0;
+            unsafe {
+                if (localPlayer.Address >= 0x10000) {
+                    var csLocal = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)localPlayer.Address;
+                    localContentId = csLocal->ContentId;
+                }
+            }
+
             var localPlayerChar = allCharacters.FirstOrDefault(c =>
-                c.Name.Equals(localPlayer.Name.TextValue, StringComparison.Ordinal) &&
-                c.HomeWorldId == localPlayer.HomeWorld.RowId);
+                c.IsSameIdentity(localContentId, localPlayer.Name.TextValue, localPlayer.HomeWorld.RowId));
 
             if (localPlayerChar != null && localPlayerChar.LocationId > 0 && localPlayerChar.LocationId != currentTerritory) {
                 effectiveLocationId = localPlayerChar.LocationId;
@@ -99,109 +111,148 @@ public class ProximityService : IProximityService, IDisposable {
 
         for (int i = 0; i < this.objectTable.Length; i++) {
             var obj = this.objectTable[i];
+            if (obj is not IPlayerCharacter pc || pc.Address == localPlayer.Address || pc.HomeWorld.RowId == 0) continue;
 
-            if (obj is not IPlayerCharacter pc || pc.Address == localPlayer.Address || pc.HomeWorld.RowId == 0) {
-                continue;
-            }
-
-            // We isolate each entity parsing in a try/catch block.
-            // In highly populated areas (e.g., Limsa Lominsa), the client handles partially loaded entities.
-            // Accessing their native pointers or strings can throw exceptions, which must not abort the entire scan loop.
             try {
-                var key = (pc.Name.TextValue, pc.HomeWorld.RowId);
-
-                if (lookup.TryGetValue(key, out var friend)) {
-                    newNearbyIds.Add(friend.Id);
-
-                    bool changed = false;
-
-                    if (friend.Level != pc.Level) { friend.Level = pc.Level; changed = true; }
-                    if (friend.JobId != pc.ClassJob.RowId) { friend.JobId = (byte)pc.ClassJob.RowId; changed = true; }
-
-                    // Safety check: CompanyTag can be null on partially loaded characters
-                    if (pc.CompanyTag != null) {
-                        var tag = pc.CompanyTag.TextValue;
-                        if (friend.FcTag != tag) { friend.FcTag = tag; changed = true; }
-                    }
-
-                    if (friend.CurrentWorldId != localCurrentWorld) {
-                        friend.CurrentWorldId = localCurrentWorld;
-                        changed = true;
-                    }
-
-                    unsafe {
+                ulong nativeContentId = 0;
+                unsafe {
+                    // Guard against synthetic low-value addresses used by mocked unit test objects
+                    if (pc.Address >= 0x10000) {
                         var csChar = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)pc.Address;
-                        if (csChar != null) {
-                            if (friend.TitleId != csChar->TitleId) { friend.TitleId = csChar->TitleId; changed = true; }
-                            if (friend.OnlineStatusId != csChar->CharacterData.OnlineStatus) { friend.OnlineStatusId = csChar->CharacterData.OnlineStatus; changed = true; }
-
-                            byte race = csChar->DrawData.CustomizeData.Race;
-                            byte tribe = csChar->DrawData.CustomizeData.Tribe;
-                            byte gender = csChar->DrawData.CustomizeData.Sex;
-
-                            if (friend.Race != 0 && (friend.Race != race || friend.Gender != gender)) {
-                                friend.IsFantasiaDetected = true;
-                                changed = true;
-                            }
-
-                            if (friend.Race != race) { friend.Race = race; changed = true; }
-                            if (friend.Tribe != tribe) { friend.Tribe = tribe; changed = true; }
-                            if (friend.Gender != gender) { friend.Gender = gender; changed = true; }
-                        }
+                        nativeContentId = csChar->ContentId;
                     }
+                }
 
-                    if (friend.LastKnownPosition != pc.Position) {
-                        friend.LastKnownPosition = pc.Position;
-                    }
+                Character? friend = null;
+                if (nativeContentId > 0) contentIdLookup.TryGetValue(nativeContentId, out friend);
+                if (friend == null) nameWorldLookup.TryGetValue((pc.Name.TextValue, pc.HomeWorld.RowId), out friend);
 
-                    bool canUpdateLocation = hasServerLocation || !friend.IsActivelyTracked || friend.LocationId == 0;
+                if (friend == null) continue;
 
-                    if (canUpdateLocation && friend.LocationId != effectiveLocationId) {
-                        friend.LocationId = effectiveLocationId;
+                newNearbyIds.Add(friend.Id);
+
+                bool changed = friend.ReconcileIdentity(nativeContentId, pc.Name.TextValue, pc.HomeWorld.RowId);
+
+                if (friend.Level != pc.Level) {
+                    friend.Level = pc.Level;
+                    changed = true;
+                }
+
+                if (friend.JobId != pc.ClassJob.RowId) {
+                    friend.JobId = (byte)pc.ClassJob.RowId;
+                    changed = true;
+                }
+
+                if (pc.CompanyTag != null) {
+                    var tag = pc.CompanyTag.TextValue;
+                    if (friend.FcTag != tag) {
+                        friend.FcTag = tag;
                         changed = true;
                     }
+                }
 
-                    if (!friend.IsOnline) { friend.IsOnline = true; changed = true; }
+                if (friend.CurrentWorldId != localCurrentWorld) {
+                    friend.CurrentWorldId = localCurrentWorld;
+                    changed = true;
+                }
 
-                    if ((now - friend.LastSeenAt).TotalMinutes > 5) {
-                        friend.LastSeenAt = now;
-                        changed = true;
-                    }
+                unsafe {
+                    if (pc.Address >= 0x10000) {
+                        var csChar = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)pc.Address;
 
-                    if (changed) {
-                        stateChanged = true;
-                    }
-
-                    if (!this.currentlyNearbyIds.Contains(friend.Id)) {
-                        bool shouldNotify = (friend.IsActivelyTracked && config.NotifyOnNearbyFriends) ||
-                                            (!friend.IsActivelyTracked && config.NotifyOnNearbyArchived);
-
-                        if (shouldNotify) {
-                            this.notificationManager.AddNotification(new Notification {
-                                Title = "Befriender",
-                                Content = this.loc.Translate("Notification_FriendNearby", friend.Name),
-                                Type = NotificationType.Info
-                            });
+                        if (friend.TitleId != csChar->TitleId) {
+                            friend.TitleId = csChar->TitleId;
+                            changed = true;
                         }
+
+                        if (friend.OnlineStatusId != csChar->CharacterData.OnlineStatus) {
+                            friend.OnlineStatusId = csChar->CharacterData.OnlineStatus;
+                            changed = true;
+                        }
+
+                        byte race = csChar->DrawData.CustomizeData.Race;
+                        byte tribe = csChar->DrawData.CustomizeData.Tribe;
+                        byte gender = csChar->DrawData.CustomizeData.Sex;
+
+                        if (friend.Race != 0 && (friend.Race != race || friend.Gender != gender)) {
+                            friend.IsFantasiaDetected = true;
+                            changed = true;
+                        }
+
+                        if (friend.Race != race) {
+                            friend.Race = race;
+                            changed = true;
+                        }
+
+                        if (friend.Tribe != tribe) {
+                            friend.Tribe = tribe;
+                            changed = true;
+                        }
+
+                        if (friend.Gender != gender) {
+                            friend.Gender = gender;
+                            changed = true;
+                        }
+                    }
+                }
+
+                if (friend.LastKnownPosition != pc.Position) friend.LastKnownPosition = pc.Position;
+
+                bool canUpdateLocation = hasServerLocation || !friend.IsActivelyTracked || friend.LocationId == 0;
+                if (canUpdateLocation && friend.LocationId != effectiveLocationId) {
+                    friend.LocationId = effectiveLocationId;
+                    changed = true;
+                }
+
+                if (!friend.IsOnline) {
+                    friend.IsOnline = true;
+                    changed = true;
+                }
+
+                if ((now - friend.LastSeenAt).TotalMinutes > 5) {
+                    friend.LastSeenAt = now;
+                    changed = true;
+                }
+
+                if (changed) stateChanged = true;
+
+                if (!this.currentlyNearbyIds.Contains(friend.Id)) {
+                    bool shouldNotify = (friend.IsActivelyTracked && config.NotifyOnNearbyFriends) ||
+                                        (!friend.IsActivelyTracked && config.NotifyOnNearbyArchived);
+
+                    if (shouldNotify) {
+                        this.notificationManager.AddNotification(new Notification {
+                            Title = "Befriender",
+                            Content = this.loc.Translate("Notification_FriendNearby", friend.Name),
+                            Type = NotificationType.Info
+                        });
                     }
                 }
             }
             catch (Exception) {
-
+                // Ignore transient exceptions on partially initialized game entities
             }
         }
 
         var departedIds = this.currentlyNearbyIds.Except(newNearbyIds).ToList();
         if (departedIds.Count > 0) {
-            var departedCharacters = departedIds
-                .Select(id => this.registry.GetCharacterById(id))
-                .Where(c => c != null)
-                .Cast<Character>()
-                .ToList();
+            var departedCharacters = new List<Character>();
 
-            if (departedCharacters.Count > 0) {
-                this.CharactersDeparted?.Invoke(departedCharacters);
+            foreach (var id in departedIds) {
+                var departed = this.registry.GetCharacterById(id);
+                if (departed == null) continue;
+
+                // Untracked contacts rely solely on proximity for online presence
+                if (!departed.IsActivelyTracked && departed.IsOnline) {
+                    departed.IsOnline = false;
+                    departed.LastSeenAt = now;
+                    stateChanged = true;
+                }
+
+                departedCharacters.Add(departed);
             }
+
+            if (departedCharacters.Count > 0) this.CharactersDeparted?.Invoke(departedCharacters);
         }
 
         this.currentlyNearbyIds = newNearbyIds;
@@ -212,33 +263,21 @@ public class ProximityService : IProximityService, IDisposable {
         }
     }
 
-    public bool IsFriendNearby(ulong contentId) {
-        var character = this.registry.GetAllCharacters().FirstOrDefault(c => c.ContentId == contentId);
-        return character != null && this.currentlyNearbyIds.Contains(character.Id);
-    }
+    public bool IsCharacterNearby(Guid characterId) => this.currentlyNearbyIds.Contains(characterId);
 
-    public IReadOnlyList<ulong> GetNearbyFriendIds() {
-        return this.registry.GetAllCharacters()
-            .Where(c => this.currentlyNearbyIds.Contains(c.Id))
-            .Select(c => c.ContentId)
-            .ToList();
-    }
+    public IReadOnlyCollection<Guid> GetNearbyCharacterIds() => this.currentlyNearbyIds;
 
-    public (float Distance, string CardinalDirectionKey)? GetSpatialRelation(System.Numerics.Vector3 targetPosition) {
+    public (float Distance, string CardinalDirectionKey)? GetSpatialRelation(Vector3 targetPosition) {
         var localPlayer = this.objectTable.LocalPlayer;
         if (localPlayer == null) return null;
 
         var localPos = localPlayer.Position;
+        float distance = Vector3.Distance(localPos, targetPosition);
 
-        // Calculate 3D distance including elevation
-        float distance = System.Numerics.Vector3.Distance(localPos, targetPosition);
-
-        // Calculate 2D heading for cardinal direction
         float dx = targetPosition.X - localPos.X;
         float dz = targetPosition.Z - localPos.Z;
 
-        // FFXIV specific coordinates: -Z is North. 
-        // Math.Atan2(y, x) where y is -dz (North-oriented) and x is dx (East-oriented)
+        // FFXIV coordinate space: -Z points North, +X points East
         float headingRadians = (float)Math.Atan2(dx, -dz);
         float headingDegrees = headingRadians * 180f / (float)Math.PI;
 
@@ -258,5 +297,6 @@ public class ProximityService : IProximityService, IDisposable {
 
     public void Dispose() {
         this.framework.Update -= this.OnFrameworkUpdate;
+        this.clientState.Logout -= this.OnLogout;
     }
 }

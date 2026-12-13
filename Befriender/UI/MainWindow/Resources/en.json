@@ -177,5 +177,6 @@
   "Column_FreeCompany": "Free Company",
   "Column_ClientLanguages": "Client Languages",
   "Column_GrandCompany": "Grand Company",
-  "Column_DateAdded": "Date Added"
+  "Column_DateAdded": "Date Added",
+  "Section_WorldHistory": "Home World History"
 }

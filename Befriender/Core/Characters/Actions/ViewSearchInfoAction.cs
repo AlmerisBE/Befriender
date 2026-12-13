@@ -14,25 +14,18 @@ public unsafe class ViewSearchInfoAction : ICharacterAction {
     public FontAwesomeIcon Icon => FontAwesomeIcon.InfoCircle;
 
     public bool CanExecute(Character character) {
-        return !string.IsNullOrEmpty(character.Name);
+        return !string.IsNullOrEmpty(character.Name) && character.ContentId > 0;
     }
 
     public void Execute(Character character) {
         var uiModule = UIModule.Instance();
-        if (uiModule == null) {
-            return;
-        }
+        if (uiModule == null) return;
 
         var infoModule = uiModule->GetInfoModule();
-        if (infoModule == null) {
-            return;
-        }
+        if (infoModule == null) return;
 
-        // Native search info usually requires the target to be in the FriendList proxy
         var friendProxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(InfoProxyId.FriendList);
-        if (friendProxy == null) {
-            return;
-        }
+        if (friendProxy == null) return;
 
         var count = friendProxy->InfoProxyPageInterface.InfoProxyInterface.GetEntryCount();
         for (uint i = 0; i < count; i++) {

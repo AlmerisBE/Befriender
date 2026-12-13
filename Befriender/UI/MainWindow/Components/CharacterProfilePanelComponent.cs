@@ -24,7 +24,7 @@ public class CharacterProfilePanelComponent {
     private IThemeService themeService;
 
     private string notesBuffer = string.Empty;
-    private ulong currentCharacterId = 0;
+    private Guid currentCharacterId = Guid.Empty;
 
     public CharacterProfilePanelComponent(
         IGameDataService gameDataService,
@@ -48,8 +48,8 @@ public class CharacterProfilePanelComponent {
 
     public void Draw(float panelWidth, float panelHeight, Character character, Action onClose) {
         if (ImGui.BeginChild("ProfilePanel", new Vector2(panelWidth, panelHeight), true)) {
-            if (this.currentCharacterId != character.ContentId) {
-                this.currentCharacterId = character.ContentId;
+            if (this.currentCharacterId != character.Id) {
+                this.currentCharacterId = character.Id;
                 this.notesBuffer = character.Notes ?? string.Empty;
             }
 
@@ -59,7 +59,7 @@ public class CharacterProfilePanelComponent {
             float closeButtonSize = ImGui.GetFrameHeight();
             ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - closeButtonSize);
 
-            int closeBtnId = unchecked("ClosePanel".GetHashCode() ^ character.ContentId.GetHashCode());
+            int closeBtnId = unchecked("ClosePanel".GetHashCode() ^ character.Id.GetHashCode());
             if (ImGuiComponents.IconButton(closeBtnId, FontAwesomeIcon.Times)) onClose();
 
             ImGui.Separator();
@@ -74,7 +74,7 @@ public class CharacterProfilePanelComponent {
 
                     for (int i = 0; i < actions.Count; i++) {
                         var action = actions[i];
-                        int buttonId = unchecked((int)action.Icon ^ character.ContentId.GetHashCode());
+                        int buttonId = unchecked((int)action.Icon ^ character.Id.GetHashCode());
 
                         if (ImGuiComponents.IconButton(buttonId, action.Icon)) action.Execute(character);
                         if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.loc.Translate(action.InternalName));
@@ -99,7 +99,7 @@ public class CharacterProfilePanelComponent {
                 }
 
                 ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
-                if (ImGui.Combo($"##groupSelect_{character.ContentId}", ref currentIndex, groupNames.ToArray(), groupNames.Count)) {
+                if (ImGui.Combo($"##groupSelect_{character.Id}", ref currentIndex, groupNames.ToArray(), groupNames.Count)) {
                     character.CustomGroupId = currentIndex == 0 ? null : groups[currentIndex - 1].Id;
                     this.characterRegistry.SaveMasterList();
                 }
@@ -121,7 +121,7 @@ public class CharacterProfilePanelComponent {
                         ImGui.TextDisabled(tag.Name);
                         ImGui.SameLine(0, 2f);
 
-                        if (ImGuiComponents.IconButton(unchecked(tag.Id.GetHashCode() ^ character.ContentId.GetHashCode()), FontAwesomeIcon.Times)) {
+                        if (ImGuiComponents.IconButton(unchecked(tag.Id.GetHashCode() ^ character.Id.GetHashCode()), FontAwesomeIcon.Times)) {
                             character.Tags.Remove(tag.Id);
                             this.characterRegistry.SaveMasterList();
                         }
@@ -136,7 +136,7 @@ public class CharacterProfilePanelComponent {
 
                 if (unassignedTags.Count > 0) {
                     ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
-                    if (ImGui.BeginCombo($"##assignExistingTag_{character.ContentId}", this.loc.Translate("Profile_SelectTags"))) {
+                    if (ImGui.BeginCombo($"##assignExistingTag_{character.Id}", this.loc.Translate("Profile_SelectTags"))) {
                         foreach (var tag in unassignedTags) {
                             if (ImGui.Selectable(tag.Name)) {
                                 character.Tags.Add(tag.Id);
@@ -272,6 +272,12 @@ public class CharacterProfilePanelComponent {
                         ImGui.Spacing();
                         ImGui.TextUnformatted(this.loc.Translate("Section_NameHistory"));
                         foreach (var oldName in character.PreviousNames) ImGui.BulletText(oldName);
+                    }
+
+                    if (character.PreviousHomeWorldIds != null && character.PreviousHomeWorldIds.Count > 0) {
+                        ImGui.Spacing();
+                        ImGui.TextUnformatted(this.loc.Translate("Section_WorldHistory"));
+                        foreach (var oldWorldId in character.PreviousHomeWorldIds) ImGui.BulletText(this.gameDataService.GetWorldName(oldWorldId));
                     }
                     ImGui.Spacing();
                 }

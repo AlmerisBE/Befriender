@@ -6,6 +6,7 @@ using Befriender.Core.Sources.FreeCompany;
 using Befriender.Core.Sources.FreeCompany.Contracts;
 using Dalamud.Plugin.Services;
 using NSubstitute;
+using System.Reflection;
 using Xunit;
 
 public class FreeCompanySourceTests {
@@ -33,48 +34,31 @@ public class FreeCompanySourceTests {
     }
 
     [Fact]
-    public void RequestRefresh_WithUserInitiatedTrue_ExecutesOpenAndCloseNativeList() {
+    public void RequestRefresh_WithUserInitiatedTrue_AndCanToggleTrue_TogglesNativeListAndClosesAfterDelay() {
         this.mockConfigService.GetConfig().Returns(new PluginConfiguration { AutoSyncFreeCompanyOnLogin = false });
-        var source = this.CreateSource();
+        this.mockScanner.CanToggleNativeList().Returns(true);
+        using var source = this.CreateSource();
 
         source.RequestRefresh(true);
 
-        this.mockScanner.Received(1).OpenAndCloseNativeList();
+        this.mockScanner.Received(1).ToggleNativeList();
         this.mockScanner.DidNotReceive().RequestServerUpdate();
-        Assert.True(source.IsSyncing);
+
+        var updateMethod = typeof(FreeCompanySource).BaseType?.GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
+        for (int i = 0; i < 11; i++) updateMethod?.Invoke(source, new object[] { this.mockFramework });
+
+        this.mockScanner.Received(2).ToggleNativeList();
     }
 
     [Fact]
-    public void RequestRefresh_WithUserInitiatedFalse_AndAutoSyncEnabled_OnFirstAttempt_ExecutesOpenAndCloseNativeList() {
+    public void RequestRefresh_WithUserInitiatedTrue_WhenVisitingAnotherWorld_FallsBackToSilentRequestServerUpdate() {
         this.mockConfigService.GetConfig().Returns(new PluginConfiguration { AutoSyncFreeCompanyOnLogin = true });
-        var source = this.CreateSource();
+        this.mockScanner.CanToggleNativeList().Returns(false);
+        using var source = this.CreateSource();
 
-        source.RequestRefresh(false);
+        source.RequestRefresh(true);
 
-        this.mockScanner.Received(1).OpenAndCloseNativeList();
-        this.mockScanner.DidNotReceive().RequestServerUpdate();
-    }
-
-    [Fact]
-    public void RequestRefresh_WithUserInitiatedFalse_AndAutoSyncEnabled_OnSubsequentAttempts_ExecutesRequestServerUpdate() {
-        this.mockConfigService.GetConfig().Returns(new PluginConfiguration { AutoSyncFreeCompanyOnLogin = true });
-        var source = this.CreateSource();
-
-        source.RequestRefresh(false); // First attempt (e.g., Login)
-        source.RequestRefresh(false); // Second attempt (e.g., Zone change)
-
-        this.mockScanner.Received(1).OpenAndCloseNativeList(); // Should only happen once
-        this.mockScanner.Received(1).RequestServerUpdate(); // Fallback to silent update for subsequent calls
-    }
-
-    [Fact]
-    public void RequestRefresh_WithUserInitiatedFalse_AndAutoSyncDisabled_ExecutesRequestServerUpdate() {
-        this.mockConfigService.GetConfig().Returns(new PluginConfiguration { AutoSyncFreeCompanyOnLogin = false });
-        var source = this.CreateSource();
-
-        source.RequestRefresh(false);
-
-        this.mockScanner.DidNotReceive().OpenAndCloseNativeList();
+        this.mockScanner.DidNotReceive().ToggleNativeList();
         this.mockScanner.Received(1).RequestServerUpdate();
     }
 }

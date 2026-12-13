@@ -1,13 +1,8 @@
 ﻿namespace Befriender.Core.Sources.FreeCompany.Contracts;
 
-using Befriender.Core.Characters.Models;
-using System.Collections.Generic;
+using Befriender.Core.Sources.Common.Contracts;
 
-public interface IFreeCompanyScanner {
-    IEnumerable<Character> ScanMembers();
-    int GetEntryCount();
-    ulong GetStateHash();
-    void RequestServerUpdate();
-    void OpenAndCloseNativeList();
+public interface IFreeCompanyScanner : IInfoProxyScanner {
+    bool CanToggleNativeList();
     void ToggleNativeList();
 }
