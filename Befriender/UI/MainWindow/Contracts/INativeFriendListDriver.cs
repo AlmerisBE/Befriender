@@ -2,8 +2,14 @@
 
 public interface INativeFriendListDriver {
     bool IsAnySocialWindowVisible();
+    bool IsTrackedCloakedAddon(nint addonAddress);
+    bool HasActiveCloakedAddons { get; }
+
     bool OpenNativeWindow();
     void CloseNativeWindow();
-    void CloakAddon(nint addonAddress);
-    void RestoreAddon(nint addonAddress = 0);
+    void RevealCloakedWindow();
+
+    void CloakAddonOnSetup(nint addonAddress);
+    void CloakAddonOnFrame(nint addonAddress);
+    void FinalizeCloakedAddon(nint addonAddress);
 }

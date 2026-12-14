@@ -14,4 +14,5 @@ public interface INativeFriendListRefresher {
 
     SilentRefreshAttemptResult TryTriggerSilentRefresh(bool isUserInitiated);
     void NotifyDataSynchronized();
+    void OpenOrRevealNativeWindow();
 }

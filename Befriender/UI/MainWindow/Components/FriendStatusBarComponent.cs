@@ -2,6 +2,7 @@
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Localization.Contracts;
+using Befriender.Core.Sources.Friends.Contracts;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
@@ -14,6 +15,7 @@ public class FriendStatusBarComponent : IDisposable {
     private ICharacterRegistry registry;
     private ILocalizationService loc;
     private ICharacterSource? friendSource;
+    private INativeFriendListRefresher? nativeRefresher;
 
     private DateTime lastSyncTime = DateTime.MinValue;
     private int onlineCount;
@@ -22,9 +24,15 @@ public class FriendStatusBarComponent : IDisposable {
     private int deletedCount;
     private int totalCount;
 
-    public FriendStatusBarComponent(ICharacterRegistry registry, IEnumerable<ICharacterSource> sources, ILocalizationService loc) {
+    public FriendStatusBarComponent(
+        ICharacterRegistry registry,
+        IEnumerable<ICharacterSource> sources,
+        ILocalizationService loc,
+        INativeFriendListRefresher? nativeRefresher = null) {
+
         this.registry = registry;
         this.loc = loc;
+        this.nativeRefresher = nativeRefresher;
 
         this.friendSource = sources.FirstOrDefault(s => s.Name == "FriendList");
         this.registry.RegistryUpdated += this.OnRegistryUpdated;
@@ -63,9 +71,12 @@ public class FriendStatusBarComponent : IDisposable {
 
     public void Draw() {
         if (ImGuiComponents.IconButton(FontAwesomeIcon.AddressBook)) {
-            unsafe {
-                var uiModule = UIModule.Instance();
-                if (uiModule != null) uiModule->ExecuteMainCommand(13);
+            if (this.nativeRefresher != null) this.nativeRefresher.OpenOrRevealNativeWindow();
+            else {
+                unsafe {
+                    var uiModule = UIModule.Instance();
+                    if (uiModule != null) uiModule->ExecuteMainCommand(13);
+                }
             }
         }
 
