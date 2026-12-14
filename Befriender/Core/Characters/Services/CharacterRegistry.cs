@@ -16,6 +16,7 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
     private List<ICharacterSource> sources = new();
     private Dictionary<Guid, Action> sourceHandlers = new();
     private List<Character> masterList = new();
+    private HashSet<Guid> nearbyCharacterIds = new();
 
     private ICharacterStorage storage;
     private IMigrationService migrationService;
@@ -75,6 +76,7 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
 
             if (resetUntracked) this.SaveMasterList();
 
+            this.nearbyCharacterIds.Clear();
             this.masterList.Clear();
             this.currentAccountIdentity = string.Empty;
         }
@@ -127,6 +129,13 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
         }
     }
 
+    public void SetCharacterProximityState(Guid characterId, bool isNearby) {
+        lock (this.lockObj) {
+            if (isNearby) this.nearbyCharacterIds.Add(characterId);
+            else this.nearbyCharacterIds.Remove(characterId);
+        }
+    }
+
     private void ProcessSourceUpdate(ICharacterSource source) {
         var newlyOnlineCharacters = new List<Character>();
         ulong localContentId = this.localPlayerContext.GetLocalContentId();
@@ -170,16 +179,18 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
                 existing.SourceSpecificData[source.SourceId]["IsOnline"] = incoming.IsOnline.ToString();
                 existing.SourceSpecificData[source.SourceId]["OnlineStateMask"] = incoming.OnlineStateMask.ToString();
 
+                bool isPhysicallyNearby = this.nearbyCharacterIds.Contains(existing.Id);
+
                 if (incoming.IsOnline) {
                     existing.LastSeenAt = DateTime.Now;
 
                     if (incoming.CurrentWorldId > 0) {
-                        if (existing.CurrentWorldId != incoming.CurrentWorldId && incoming.LocationId == 0) existing.LocationId = 0;
+                        if (existing.CurrentWorldId != incoming.CurrentWorldId && incoming.LocationId == 0 && !isPhysicallyNearby) existing.LocationId = 0;
                         existing.CurrentWorldId = incoming.CurrentWorldId;
                     }
 
                     if (incoming.LocationId > 0) existing.LocationId = incoming.LocationId;
-                    else if (source.Priority >= 10) existing.LocationId = 0;
+                    else if (source.Priority >= 10 && !isPhysicallyNearby) existing.LocationId = 0;
 
                     if (incoming.JobId > 0) existing.JobId = incoming.JobId;
                     if (incoming.Level > 0) existing.Level = incoming.Level;
@@ -196,16 +207,16 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
                 if (character.ActiveSourceIds.Contains(source.SourceId) && !processedIds.Contains(character.Id)) {
                     character.ActiveSourceIds.Remove(source.SourceId);
                     character.SourceSpecificData.Remove(source.SourceId);
-                    if (!character.IsActivelyTracked) character.IsOnline = false;
+                    if (!character.IsActivelyTracked && !this.nearbyCharacterIds.Contains(character.Id)) character.IsOnline = false;
                 }
             }
 
-            // 3. Re-evaluate absolute online state across all active sources using highest source priority
+            // 3. Re-evaluate absolute online state across all active sources and live proximity
             foreach (var character in this.masterList) {
                 if (!character.IsActivelyTracked) continue;
 
-                bool isAnySourceOnline = false;
-                ulong activeMask = 0;
+                bool isAnySourceOnline = this.nearbyCharacterIds.Contains(character.Id);
+                ulong activeMask = character.OnlineStateMask;
                 int highestOnlinePriority = int.MinValue;
 
                 foreach (var sourceId in character.ActiveSourceIds) {
@@ -276,6 +287,7 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
             if (legacyLocalHash > 0 && character.AssociatedLocalPlayerIds.Remove(legacyLocalHash)) stateChanged = true;
 
             if (character.AssociatedLocalPlayerIds.Count == 0 && !character.IsActivelyTracked) {
+                this.nearbyCharacterIds.Remove(character.Id);
                 this.masterList.Remove(character);
                 stateChanged = true;
             }
@@ -356,6 +368,7 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
             }
             this.sourceHandlers.Clear();
             this.sources.Clear();
+            this.nearbyCharacterIds.Clear();
         }
     }
 }

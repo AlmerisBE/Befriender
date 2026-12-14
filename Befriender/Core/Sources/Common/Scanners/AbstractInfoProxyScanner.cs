@@ -41,11 +41,14 @@ public abstract unsafe class AbstractInfoProxyScanner : IInfoProxyScanner {
     public Character? ParseEntry(InfoProxyCommonList.CharacterData* entry) {
         if (entry == null) return null;
 
+        uint homeWorld = entry->HomeWorld == ushort.MaxValue ? 0u : entry->HomeWorld;
+        uint currentWorld = entry->CurrentWorld == ushort.MaxValue ? 0u : entry->CurrentWorld;
+
         return new Character {
             ContentId = entry->ContentId,
             Name = ReadNullTerminatedSpan(entry->Name),
-            HomeWorldId = entry->HomeWorld,
-            CurrentWorldId = entry->CurrentWorld,
+            HomeWorldId = homeWorld,
+            CurrentWorldId = currentWorld,
             IsOnline = entry->State != 0,
             JobId = entry->Job,
             LocationId = entry->Location,
@@ -84,12 +87,15 @@ public abstract unsafe class AbstractInfoProxyScanner : IInfoProxyScanner {
             var entry = proxy->GetEntry(i);
             if (entry == null) continue;
 
+            byte firstChar = entry->Name.IsEmpty ? (byte)0 : entry->Name[0];
+
             hash = unchecked((hash ^ entry->ContentId) * 1099511628211UL);
             hash = unchecked((hash ^ (ulong)entry->State) * 1099511628211UL);
             hash = unchecked((hash ^ entry->Location) * 1099511628211UL);
             hash = unchecked((hash ^ entry->Job) * 1099511628211UL);
             hash = unchecked((hash ^ entry->CurrentWorld) * 1099511628211UL);
             hash = unchecked((hash ^ entry->HomeWorld) * 1099511628211UL);
+            hash = unchecked((hash ^ firstChar) * 1099511628211UL);
         }
 
         return hash;

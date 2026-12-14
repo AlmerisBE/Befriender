@@ -5,6 +5,7 @@ using Befriender.Core.Sources.Friends;
 using Befriender.Core.Sources.Friends.Contracts;
 using Dalamud.Plugin.Services;
 using NSubstitute;
+using System;
 using System.Linq;
 using System.Reflection;
 using Xunit;
@@ -20,6 +21,7 @@ public class FriendListSourceTests {
         this.mockNativeRefresher = Substitute.For<INativeFriendListRefresher>();
         this.mockFramework = Substitute.For<IFramework>();
         this.mockClientState = Substitute.For<IClientState>();
+        this.mockNativeRefresher.CanCompleteRefresh.Returns(true);
     }
 
     private FriendListSource CreateSource() {
@@ -30,27 +32,37 @@ public class FriendListSourceTests {
             this.mockClientState);
     }
 
-    [Fact]
-    public void RequestRefresh_WhenSilentNativeRefreshSucceeds_SkipsFallbackProxyRequest() {
-        this.mockNativeRefresher.TryTriggerSilentRefresh(true).Returns(true);
-        using var source = this.CreateSource();
-
-        source.RequestRefresh(true);
-
-        this.mockNativeRefresher.Received(1).TryTriggerSilentRefresh(true);
-        this.mockScanner.DidNotReceive().RequestServerUpdate();
-        Assert.True(source.IsSyncing);
-    }
-
-    [Fact]
-    public void RequestRefresh_WhenSilentNativeRefreshDeclined_FallsBackToSilentProxyServerUpdate() {
-        this.mockNativeRefresher.TryTriggerSilentRefresh(false).Returns(false);
+    [Theory]
+    [InlineData(SilentRefreshAttemptResult.SkippedCooldown)]
+    [InlineData(SilentRefreshAttemptResult.DeferredClientBusy)]
+    public void RequestRefresh_WhenSkippedOrDeferred_NeverCallsDestructiveProxyRequestServerUpdate(SilentRefreshAttemptResult attemptResult) {
+        this.mockNativeRefresher.TryTriggerSilentRefresh(false).Returns(attemptResult);
         using var source = this.CreateSource();
 
         source.RequestRefresh(false);
 
-        this.mockNativeRefresher.Received(1).TryTriggerSilentRefresh(false);
-        this.mockScanner.Received(1).RequestServerUpdate();
+        this.mockScanner.DidNotReceive().RequestServerUpdate();
+        Assert.False(source.IsSyncing);
+    }
+
+    [Fact]
+    public void OnTick_RetriesDeferredSilentRefresh_OnceClientBecomesIdle() {
+        this.mockNativeRefresher.TryTriggerSilentRefresh(false).Returns(
+            SilentRefreshAttemptResult.DeferredClientBusy,
+            SilentRefreshAttemptResult.Started);
+
+        using var source = this.CreateSource();
+        source.RequestRefresh(false);
+
+        typeof(FriendListSource)
+            .GetField("nextDeferredRetryUtc", BindingFlags.NonPublic | BindingFlags.Instance)?
+            .SetValue(source, DateTime.UtcNow.AddSeconds(-1));
+
+        var updateMethod = typeof(FriendListSource).BaseType?.GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
+        updateMethod?.Invoke(source, new object[] { this.mockFramework });
+
+        this.mockNativeRefresher.Received(2).TryTriggerSilentRefresh(false);
+        this.mockScanner.DidNotReceive().RequestServerUpdate();
     }
 
     [Fact]

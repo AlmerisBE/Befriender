@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Text.Json.Serialization;
 
 public class Character {
@@ -29,7 +30,7 @@ public class Character {
     public DateTime LastSeenAt { get; set; }
 
     [JsonIgnore]
-    public System.Numerics.Vector3 LastKnownPosition { get; set; }
+    public Vector3 LastKnownPosition { get; set; }
 
     // --- Plugin Metadata (User defined) ---
     public HashSet<ulong> AssociatedLocalPlayerIds { get; set; } = new();
@@ -50,7 +51,6 @@ public class Character {
     public bool IsActivelyTracked => this.ActiveSourceIds.Count > 0;
 
     public bool IsSameIdentity(ulong otherContentId, string otherName, uint otherHomeWorldId) {
-        // When both ContentIds are known, ContentId is the sole authoritative discriminator
         if (this.ContentId > 0 && otherContentId > 0) return this.ContentId == otherContentId;
         if (this.HomeWorldId == otherHomeWorldId && !string.IsNullOrWhiteSpace(otherName) && string.Equals(this.Name, otherName, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
@@ -70,7 +70,7 @@ public class Character {
             changed = true;
         }
 
-        if (incomingHomeWorldId > 0 && this.HomeWorldId != incomingHomeWorldId) {
+        if (incomingHomeWorldId > 0 && incomingHomeWorldId < ushort.MaxValue && this.HomeWorldId != incomingHomeWorldId) {
             if (this.HomeWorldId > 0 && !this.PreviousHomeWorldIds.Contains(this.HomeWorldId)) this.PreviousHomeWorldIds.Add(this.HomeWorldId);
             this.HomeWorldId = incomingHomeWorldId;
             changed = true;

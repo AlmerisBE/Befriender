@@ -27,6 +27,7 @@ public class ProximityServiceTests {
     private ILocalizationService mockLoc;
     private IFramework mockFramework;
     private IGameDataService mockGameDataService;
+    private PluginConfiguration config;
 
     public ProximityServiceTests() {
         this.mockRegistry = Substitute.For<ICharacterRegistry>();
@@ -38,7 +39,8 @@ public class ProximityServiceTests {
         this.mockFramework = Substitute.For<IFramework>();
         this.mockGameDataService = Substitute.For<IGameDataService>();
 
-        this.mockConfigService.GetConfig().Returns(new PluginConfiguration { EnableProximityDetection = true });
+        this.config = new PluginConfiguration { EnableProximityDetection = true };
+        this.mockConfigService.GetConfig().Returns(this.config);
         this.mockGameDataService.IsStandardTerritory(Arg.Any<uint>()).Returns(true);
     }
 
@@ -55,7 +57,7 @@ public class ProximityServiceTests {
     }
 
     [Fact]
-    public void OnFrameworkUpdate_DetectsNearbyContactByGuid_AndMarksUntrackedOfflineOnDeparture() {
+    public void OnFrameworkUpdate_SyncsProximityStateWithRegistry_AndMarksUntrackedOfflineOnDeparture() {
         var manualContact = new Character {
             Id = Guid.NewGuid(),
             Name = "Manual Contact",
@@ -89,6 +91,7 @@ public class ProximityServiceTests {
         Assert.True(service.IsCharacterNearby(manualContact.Id));
         Assert.Contains(manualContact.Id, service.GetNearbyCharacterIds());
         Assert.True(manualContact.IsOnline);
+        this.mockRegistry.Received(1).SetCharacterProximityState(manualContact.Id, true);
 
         // Act 2: Contact leaves proximity
         this.mockObjectTable[1].Returns((IPlayerCharacter?)null);
@@ -97,5 +100,48 @@ public class ProximityServiceTests {
 
         Assert.False(service.IsCharacterNearby(manualContact.Id));
         Assert.False(manualContact.IsOnline);
+        this.mockRegistry.Received(1).SetCharacterProximityState(manualContact.Id, false);
+    }
+
+    [Fact]
+    public void OnFrameworkUpdate_ClearsRegistryProximityAndResetsUntracked_WhenProximityDetectionIsDisabled() {
+        var manualContact = new Character {
+            Id = Guid.NewGuid(),
+            Name = "Manual Contact",
+            HomeWorldId = 80,
+            IsOnline = false
+        };
+
+        this.mockRegistry.GetAllCharacters().Returns(new List<Character> { manualContact });
+        this.mockRegistry.GetCharacterById(manualContact.Id).Returns(manualContact);
+
+        var localPlayer = Substitute.For<IPlayerCharacter>();
+        localPlayer.Address.Returns(1);
+        this.mockObjectTable.LocalPlayer.Returns(localPlayer);
+
+        var nearbyPlayer = Substitute.For<IPlayerCharacter>();
+        nearbyPlayer.Address.Returns(2);
+        nearbyPlayer.Name.Returns(new SeString().Append("Manual Contact"));
+        nearbyPlayer.HomeWorld.Returns(new RowRef<World>(null!, 80));
+
+        this.mockObjectTable.Length.Returns(2);
+        this.mockObjectTable[0].Returns(localPlayer);
+        this.mockObjectTable[1].Returns(nearbyPlayer);
+
+        using var service = this.CreateService();
+        var updateMethod = typeof(ProximityService).GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
+        var lastScanField = typeof(ProximityService).GetField("lastScanTime", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        updateMethod?.Invoke(service, new object[] { this.mockFramework });
+        Assert.True(manualContact.IsOnline);
+
+        // Disable radar while contact is still nearby
+        this.config.EnableProximityDetection = false;
+        lastScanField?.SetValue(service, DateTime.MinValue);
+        updateMethod?.Invoke(service, new object[] { this.mockFramework });
+
+        Assert.False(service.IsCharacterNearby(manualContact.Id));
+        Assert.False(manualContact.IsOnline);
+        this.mockRegistry.Received(1).SetCharacterProximityState(manualContact.Id, false);
     }
 }

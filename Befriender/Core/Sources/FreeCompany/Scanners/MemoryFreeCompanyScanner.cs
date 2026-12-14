@@ -25,6 +25,9 @@ public unsafe class MemoryFreeCompanyScanner : AbstractInfoProxyScanner, IFreeCo
     }
 
     public override void RequestServerUpdate() {
+        // Free Company proxies are inactive while visiting another World or Data Center
+        if (this.localPlayerContext.IsVisitingAnotherWorld()) return;
+
         var uiModule = UIModule.Instance();
         if (uiModule == null) return;
 
@@ -38,7 +41,6 @@ public unsafe class MemoryFreeCompanyScanner : AbstractInfoProxyScanner, IFreeCo
     }
 
     public bool CanToggleNativeList() {
-        // Free Company window is strictly unavailable while visiting another World or during duties/cutscenes
         if (this.localPlayerContext.IsVisitingAnotherWorld()) return false;
         if (this.condition[ConditionFlag.BetweenAreas] || this.condition[ConditionFlag.BetweenAreas51]) return false;
         if (this.condition[ConditionFlag.BoundByDuty] || this.condition[ConditionFlag.BoundByDuty56]) return false;

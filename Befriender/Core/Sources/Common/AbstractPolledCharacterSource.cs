@@ -25,7 +25,9 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
     public abstract string Name { get; }
     public abstract int Priority { get; }
 
-    public virtual bool IsSyncing => this.isManualRefreshPending || this.dataStabilizedTime != DateTime.MaxValue;
+    protected virtual TimeSpan RefreshTimeout => TimeSpan.FromSeconds(5);
+
+    public virtual bool IsSyncing => this.isManualRefreshPending || (this.dataStabilizedTime != DateTime.MaxValue && this.CanCommitStabilizedState());
 
     public event Action? DataUpdated;
 
@@ -53,14 +55,26 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
 
     public void RequestRefresh(bool isUserInitiated) {
         this.isManualRefreshPending = true;
-        this.timeoutTime = DateTime.Now.AddSeconds(5);
+        this.timeoutTime = DateTime.Now.Add(this.RefreshTimeout);
         this.DispatchRefreshRequest(isUserInitiated);
         this.RaiseDataUpdated();
+    }
+
+    protected void CancelPendingRefreshFlag() {
+        this.isManualRefreshPending = false;
+        this.timeoutTime = DateTime.MaxValue;
+    }
+
+    protected void ScheduleImmediatePassiveScan() {
+        this.isManualRefreshPending = true;
+        this.timeoutTime = DateTime.Now;
     }
 
     protected abstract void DispatchRefreshRequest(bool isUserInitiated);
 
     protected virtual void OnTick() { }
+
+    protected virtual bool CanCommitStabilizedState() => true;
 
     protected virtual void OnStateRefreshed() { }
 
@@ -82,16 +96,23 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
         }
         else if (this.pendingHash != this.lastStateHash) {
             this.pendingHash = this.lastStateHash;
-            this.dataStabilizedTime = DateTime.MaxValue;
+            this.dataStabilizedTime = this.isManualRefreshPending ? now.AddSeconds(1) : DateTime.MaxValue;
         }
 
         if (this.dataStabilizedTime != DateTime.MaxValue && now >= this.dataStabilizedTime) {
+            if (!this.CanCommitStabilizedState()) return;
+
             this.lastStateHash = this.pendingHash;
             this.dataStabilizedTime = DateTime.MaxValue;
             this.timeoutTime = DateTime.MaxValue;
             this.RefreshState();
         }
         else if (this.isManualRefreshPending && now >= this.timeoutTime) {
+            if (!this.CanCommitStabilizedState()) return;
+
+            this.lastStateHash = currentHash;
+            this.pendingHash = currentHash;
+            this.dataStabilizedTime = DateTime.MaxValue;
             this.timeoutTime = DateTime.MaxValue;
             this.RefreshState();
         }
@@ -114,7 +135,11 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
 
         var newState = new Dictionary<ulong, Character>();
 
-        if (scannedCharacters.Count < expectedCount) {
+        // Retain previous entries if the proxy returned a partial page (e.g. 100-entry page boundary truncation)
+        bool isPartialPageLoad = scannedCharacters.Count < expectedCount ||
+                                 (expectedCount == 100 && this.currentState.Count > 105 && scannedCharacters.Count <= 100);
+
+        if (isPartialPageLoad) {
             foreach (var existing in this.currentState) {
                 if (existing.ContentId > 0) newState[existing.ContentId] = existing;
             }

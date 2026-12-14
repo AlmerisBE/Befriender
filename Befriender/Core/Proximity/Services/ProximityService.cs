@@ -53,8 +53,31 @@ public class ProximityService : IProximityService, IDisposable {
     }
 
     private void OnLogout(int type, int code) {
+        foreach (var id in this.currentlyNearbyIds) this.registry.SetCharacterProximityState(id, false);
         this.currentlyNearbyIds = new HashSet<Guid>();
         this.lastScanTime = DateTime.MinValue;
+    }
+
+    private void ClearTrackedProximity(DateTime now) {
+        if (this.currentlyNearbyIds.Count == 0) return;
+
+        bool stateChanged = false;
+        foreach (var id in this.currentlyNearbyIds) {
+            this.registry.SetCharacterProximityState(id, false);
+            var character = this.registry.GetCharacterById(id);
+            if (character != null && !character.IsActivelyTracked && character.IsOnline) {
+                character.IsOnline = false;
+                character.LastSeenAt = now;
+                stateChanged = true;
+            }
+        }
+
+        this.currentlyNearbyIds = new HashSet<Guid>();
+
+        if (stateChanged) {
+            this.registry.SaveMasterList();
+            this.registry.NotifyDataChanged();
+        }
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
@@ -65,7 +88,7 @@ public class ProximityService : IProximityService, IDisposable {
 
         var config = this.configService.GetConfig();
         if (!config.EnableProximityDetection) {
-            if (this.currentlyNearbyIds.Count > 0) this.currentlyNearbyIds = new HashSet<Guid>();
+            this.ClearTrackedProximity(now);
             return;
         }
 
@@ -126,10 +149,11 @@ public class ProximityService : IProximityService, IDisposable {
                 Character? friend = null;
                 if (nativeContentId > 0) contentIdLookup.TryGetValue(nativeContentId, out friend);
                 if (friend == null) nameWorldLookup.TryGetValue((pc.Name.TextValue, pc.HomeWorld.RowId), out friend);
-
                 if (friend == null) continue;
 
+                bool wasAlreadyNearby = this.currentlyNearbyIds.Contains(friend.Id);
                 newNearbyIds.Add(friend.Id);
+                if (!wasAlreadyNearby) this.registry.SetCharacterProximityState(friend.Id, true);
 
                 bool changed = friend.ReconcileIdentity(nativeContentId, pc.Name.TextValue, pc.HomeWorld.RowId);
 
@@ -216,7 +240,7 @@ public class ProximityService : IProximityService, IDisposable {
 
                 if (changed) stateChanged = true;
 
-                if (!this.currentlyNearbyIds.Contains(friend.Id)) {
+                if (!wasAlreadyNearby) {
                     bool shouldNotify = (friend.IsActivelyTracked && config.NotifyOnNearbyFriends) ||
                                         (!friend.IsActivelyTracked && config.NotifyOnNearbyArchived);
 
@@ -239,6 +263,7 @@ public class ProximityService : IProximityService, IDisposable {
             var departedCharacters = new List<Character>();
 
             foreach (var id in departedIds) {
+                this.registry.SetCharacterProximityState(id, false);
                 var departed = this.registry.GetCharacterById(id);
                 if (departed == null) continue;
 

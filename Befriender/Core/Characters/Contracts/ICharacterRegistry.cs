@@ -23,6 +23,7 @@ public interface ICharacterRegistry {
     void RequestRefresh(IEnumerable<Guid> sourceIds, bool isUserInitiated = false);
 
     bool TryAddManualCharacter(ulong contentId, string name, uint homeWorldId, uint locationId);
+    void SetCharacterProximityState(Guid characterId, bool isNearby);
 
     void NotifyDataChanged();
 }

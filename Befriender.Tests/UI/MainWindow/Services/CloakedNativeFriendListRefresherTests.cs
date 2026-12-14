@@ -1,5 +1,6 @@
 ﻿namespace Befriender.Tests.UI.MainWindow.Services;
 
+using Befriender.Core.Sources.Friends.Contracts;
 using Befriender.UI.MainWindow.Contracts;
 using Befriender.UI.MainWindow.Services;
 using Dalamud.Game.ClientState.Conditions;
@@ -25,8 +26,8 @@ public class CloakedNativeFriendListRefresherTests {
 
         this.mockClientState.IsLoggedIn.Returns(true);
         this.mockClientState.IsClientIdle().Returns(true);
-        this.mockDriver.IsNativeWindowVisible().Returns(false);
-        this.mockDriver.ShowAgent().Returns(true);
+        this.mockDriver.IsAnySocialWindowVisible().Returns(false);
+        this.mockDriver.OpenNativeWindow().Returns(true);
     }
 
     private CloakedNativeFriendListRefresher CreateRefresher() {
@@ -39,72 +40,69 @@ public class CloakedNativeFriendListRefresherTests {
     }
 
     [Fact]
-    public void TryTriggerSilentRefresh_WhenIdleAndWindowClosed_OpensAgentAndClosesOnDataSynchronized() {
+    public void TryTriggerSilentRefresh_HoldsSessionUntilMinDurationBeforeAllowingSynchronizedClose() {
         using var refresher = this.CreateRefresher();
+        refresher.MinSessionDuration = TimeSpan.FromSeconds(3);
 
-        bool started = refresher.TryTriggerSilentRefresh(true);
+        var result = refresher.TryTriggerSilentRefresh(true);
 
-        Assert.True(started);
+        Assert.Equal(SilentRefreshAttemptResult.Started, result);
         Assert.True(refresher.IsRefreshing);
-        this.mockDriver.Received(1).ShowAgent();
+        Assert.False(refresher.CanCompleteRefresh);
+        this.mockDriver.Received(1).OpenNativeWindow();
 
+        // Premature Stage 1 completion notification must NOT close the window yet
+        refresher.NotifyDataSynchronized();
+        Assert.True(refresher.IsRefreshing);
+        this.mockDriver.DidNotReceive().CloseNativeWindow();
+
+        // Once minimum dwell duration has elapsed, completion closes the window
+        refresher.MinSessionDuration = TimeSpan.Zero;
+        typeof(CloakedNativeFriendListRefresher)
+            .GetField("minCompletionUtc", BindingFlags.NonPublic | BindingFlags.Instance)?
+            .SetValue(refresher, DateTime.UtcNow.AddMilliseconds(-1));
+
+        Assert.True(refresher.CanCompleteRefresh);
         refresher.NotifyDataSynchronized();
 
         Assert.False(refresher.IsRefreshing);
-        this.mockDriver.Received(1).HideAgent();
+        this.mockDriver.Received(1).CloseNativeWindow();
     }
 
     [Fact]
-    public void TryTriggerSilentRefresh_WhenNativeWindowAlreadyOpenByPlayer_ReturnsFalseWithoutTouchingAgent() {
-        this.mockDriver.IsNativeWindowVisible().Returns(true);
+    public void TryTriggerSilentRefresh_WhenAnySocialWindowOpen_ReturnsSkippedNativeWindowOpen() {
+        this.mockDriver.IsAnySocialWindowVisible().Returns(true);
         using var refresher = this.CreateRefresher();
 
-        bool started = refresher.TryTriggerSilentRefresh(true);
+        var result = refresher.TryTriggerSilentRefresh(true);
 
-        Assert.False(started);
-        Assert.False(refresher.IsRefreshing);
-        this.mockDriver.DidNotReceive().ShowAgent();
-        this.mockDriver.DidNotReceive().HideAgent();
+        Assert.Equal(SilentRefreshAttemptResult.SkippedNativeWindowOpen, result);
+        this.mockDriver.DidNotReceive().OpenNativeWindow();
+        this.mockDriver.DidNotReceive().CloseNativeWindow();
     }
 
     [Fact]
-    public void TryTriggerSilentRefresh_WhenClientNotIdleOrInDuty_ReturnsFalse() {
+    public void TryTriggerSilentRefresh_WhenInDuty_ReturnsDeferredClientBusy() {
         this.mockCondition[ConditionFlag.BoundByDuty].Returns(true);
         using var refresher = this.CreateRefresher();
 
-        bool started = refresher.TryTriggerSilentRefresh(true);
+        var result = refresher.TryTriggerSilentRefresh(false);
 
-        Assert.False(started);
-        this.mockDriver.DidNotReceive().ShowAgent();
+        Assert.Equal(SilentRefreshAttemptResult.DeferredClientBusy, result);
+        this.mockDriver.DidNotReceive().OpenNativeWindow();
     }
 
     [Fact]
-    public void TryTriggerSilentRefresh_EnforcesAutomatedCooldown_WhileAllowingManualOverrideAfterManualCooldown() {
+    public void TryTriggerSilentRefresh_WithinAutomatedCooldown_ReturnsSkippedCooldown() {
         using var refresher = this.CreateRefresher();
+        refresher.MinSessionDuration = TimeSpan.Zero;
         refresher.ManualCooldown = TimeSpan.Zero;
         refresher.AutomatedCooldown = TimeSpan.FromMinutes(1);
 
-        Assert.True(refresher.TryTriggerSilentRefresh(false));
+        Assert.Equal(SilentRefreshAttemptResult.Started, refresher.TryTriggerSilentRefresh(false));
         refresher.NotifyDataSynchronized();
 
-        // Automated call within 1-minute cooldown is rejected
-        Assert.False(refresher.TryTriggerSilentRefresh(false));
-
-        // Explicit user refresh bypasses the 1-minute automated cooldown
-        Assert.True(refresher.TryTriggerSilentRefresh(true));
-    }
-
-    [Fact]
-    public void OnFrameworkUpdate_ClosesAgentAutomatically_WhenMaxDurationExpires() {
-        using var refresher = this.CreateRefresher();
-        refresher.MaxSessionDuration = TimeSpan.Zero;
-
-        Assert.True(refresher.TryTriggerSilentRefresh(true));
-
-        var tickMethod = typeof(CloakedNativeFriendListRefresher).GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
-        tickMethod?.Invoke(refresher, new object[] { this.mockFramework });
-
-        Assert.False(refresher.IsRefreshing);
-        this.mockDriver.Received(1).HideAgent();
+        Assert.Equal(SilentRefreshAttemptResult.SkippedCooldown, refresher.TryTriggerSilentRefresh(false));
+        Assert.Equal(SilentRefreshAttemptResult.Started, refresher.TryTriggerSilentRefresh(true));
     }
 }

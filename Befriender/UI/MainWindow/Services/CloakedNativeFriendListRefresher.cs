@@ -16,14 +16,20 @@ public class CloakedNativeFriendListRefresher : INativeFriendListRefresher, IDis
     private IFramework framework;
 
     private bool isCloakedSessionActive;
+    private DateTime minCompletionUtc = DateTime.MinValue;
     private DateTime sessionDeadlineUtc = DateTime.MinValue;
     private DateTime lastRefreshUtc = DateTime.MinValue;
 
-    internal TimeSpan MaxSessionDuration = TimeSpan.FromMilliseconds(1500);
+    internal TimeSpan MinSessionDuration = TimeSpan.FromMilliseconds(2500);
+    internal TimeSpan MaxSessionDuration = TimeSpan.FromMilliseconds(4500);
     internal TimeSpan AutomatedCooldown = TimeSpan.FromSeconds(60);
     internal TimeSpan ManualCooldown = TimeSpan.FromSeconds(5);
 
     public bool IsRefreshing => this.isCloakedSessionActive;
+
+    public bool CanCompleteRefresh => !this.isCloakedSessionActive || DateTime.UtcNow >= this.minCompletionUtc;
+
+    public bool IsNativeWindowOpen => this.driver.IsAnySocialWindowVisible();
 
     public CloakedNativeFriendListRefresher(
         INativeFriendListDriver driver,
@@ -38,65 +44,67 @@ public class CloakedNativeFriendListRefresher : INativeFriendListRefresher, IDis
         this.condition = condition;
         this.framework = framework;
 
-        this.addonLifecycle.RegisterListener(AddonEvent.PostSetup, "FriendList", this.OnFriendListPostSetup);
-        this.addonLifecycle.RegisterListener(AddonEvent.PreDraw, "FriendList", this.OnFriendListPreDraw);
+        this.addonLifecycle.RegisterListener(AddonEvent.PostSetup, "FriendList", this.OnFriendListCloakTick);
+        this.addonLifecycle.RegisterListener(AddonEvent.PreUpdate, "FriendList", this.OnFriendListCloakTick);
+        this.addonLifecycle.RegisterListener(AddonEvent.PreDraw, "FriendList", this.OnFriendListCloakTick);
         this.addonLifecycle.RegisterListener(AddonEvent.PreFinalize, "FriendList", this.OnFriendListPreFinalize);
 
         this.framework.Update += this.OnFrameworkUpdate;
         this.clientState.Logout += this.OnLogout;
     }
 
-    public bool TryTriggerSilentRefresh(bool isUserInitiated) {
-        if (this.isCloakedSessionActive) return true;
-        if (!this.CanExecuteSilentRefresh(isUserInitiated)) return false;
+    public SilentRefreshAttemptResult TryTriggerSilentRefresh(bool isUserInitiated) {
+        if (this.isCloakedSessionActive) return SilentRefreshAttemptResult.Started;
+        if (this.driver.IsAnySocialWindowVisible()) return SilentRefreshAttemptResult.SkippedNativeWindowOpen;
+        if (!this.IsClientReadyForNativeCommand()) return SilentRefreshAttemptResult.DeferredClientBusy;
 
-        // Never cloak or interfere if the player already opened the native Friend List manually
-        if (this.driver.IsNativeWindowVisible()) return false;
+        var now = DateTime.UtcNow;
+        var requiredCooldown = isUserInitiated ? this.ManualCooldown : this.AutomatedCooldown;
+        if ((now - this.lastRefreshUtc) < requiredCooldown) return SilentRefreshAttemptResult.SkippedCooldown;
 
         this.isCloakedSessionActive = true;
-        var now = DateTime.UtcNow;
         this.lastRefreshUtc = now;
+        this.minCompletionUtc = now.Add(this.MinSessionDuration);
         this.sessionDeadlineUtc = now.Add(this.MaxSessionDuration);
 
-        if (!this.driver.ShowAgent()) {
+        if (!this.driver.OpenNativeWindow()) {
             this.isCloakedSessionActive = false;
-            return false;
+            this.minCompletionUtc = DateTime.MinValue;
+            this.sessionDeadlineUtc = DateTime.MinValue;
+            return SilentRefreshAttemptResult.DeferredClientBusy;
         }
 
-        return true;
+        return SilentRefreshAttemptResult.Started;
     }
 
     public void NotifyDataSynchronized() {
-        if (this.isCloakedSessionActive) this.EndCloakedSession();
+        if (this.isCloakedSessionActive && this.CanCompleteRefresh) this.EndCloakedSession();
     }
 
-    private bool CanExecuteSilentRefresh(bool isUserInitiated) {
-        if (!this.clientState.IsLoggedIn || !this.clientState.IsClientIdle()) return false;
+    private bool IsClientReadyForNativeCommand() {
+        if (!this.clientState.IsLoggedIn || this.clientState.IsGPosing || !this.clientState.IsClientIdle()) return false;
 
-        if (this.condition[ConditionFlag.BetweenAreas] ||
-            this.condition[ConditionFlag.BetweenAreas51] ||
-            this.condition[ConditionFlag.BoundByDuty] ||
-            this.condition[ConditionFlag.BoundByDuty56] ||
-            this.condition[ConditionFlag.OccupiedInCutSceneEvent] ||
-            this.condition[ConditionFlag.WatchingCutscene]) {
-            return false;
-        }
-
-        var requiredCooldown = isUserInitiated ? this.ManualCooldown : this.AutomatedCooldown;
-        return (DateTime.UtcNow - this.lastRefreshUtc) >= requiredCooldown;
+        return !this.condition[ConditionFlag.BetweenAreas] &&
+               !this.condition[ConditionFlag.BetweenAreas51] &&
+               !this.condition[ConditionFlag.BoundByDuty] &&
+               !this.condition[ConditionFlag.BoundByDuty56] &&
+               !this.condition[ConditionFlag.OccupiedInCutSceneEvent] &&
+               !this.condition[ConditionFlag.WatchingCutscene];
     }
 
-    private void OnFriendListPostSetup(AddonEvent type, AddonArgs args) {
-        if (this.isCloakedSessionActive) this.driver.CloakAddon(args.Addon.Address);
-    }
-
-    private void OnFriendListPreDraw(AddonEvent type, AddonArgs args) {
+    private void OnFriendListCloakTick(AddonEvent type, AddonArgs args) {
         if (this.isCloakedSessionActive) this.driver.CloakAddon(args.Addon.Address);
     }
 
     private void OnFriendListPreFinalize(AddonEvent type, AddonArgs args) {
-        this.driver.RestoreAddon(args.Addon.Address);
-        this.isCloakedSessionActive = false;
+        if (this.isCloakedSessionActive) {
+            this.driver.RestoreAddon(args.Addon.Address);
+            this.isCloakedSessionActive = false;
+        }
+        else {
+            // Player manually closed the native Friend List after viewing fresh server data
+            this.lastRefreshUtc = DateTime.UtcNow;
+        }
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
@@ -108,8 +116,9 @@ public class CloakedNativeFriendListRefresher : INativeFriendListRefresher, IDis
 
     private void EndCloakedSession() {
         this.isCloakedSessionActive = false;
+        this.minCompletionUtc = DateTime.MinValue;
         this.sessionDeadlineUtc = DateTime.MinValue;
-        this.driver.HideAgent();
+        this.driver.CloseNativeWindow();
     }
 
     private void OnLogout(int type, int code) {
@@ -120,8 +129,9 @@ public class CloakedNativeFriendListRefresher : INativeFriendListRefresher, IDis
     public void Dispose() {
         if (this.isCloakedSessionActive) this.EndCloakedSession();
 
-        this.addonLifecycle.UnregisterListener(AddonEvent.PostSetup, "FriendList", this.OnFriendListPostSetup);
-        this.addonLifecycle.UnregisterListener(AddonEvent.PreDraw, "FriendList", this.OnFriendListPreDraw);
+        this.addonLifecycle.UnregisterListener(AddonEvent.PostSetup, "FriendList", this.OnFriendListCloakTick);
+        this.addonLifecycle.UnregisterListener(AddonEvent.PreUpdate, "FriendList", this.OnFriendListCloakTick);
+        this.addonLifecycle.UnregisterListener(AddonEvent.PreDraw, "FriendList", this.OnFriendListCloakTick);
         this.addonLifecycle.UnregisterListener(AddonEvent.PreFinalize, "FriendList", this.OnFriendListPreFinalize);
 
         this.framework.Update -= this.OnFrameworkUpdate;
