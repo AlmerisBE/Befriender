@@ -62,6 +62,8 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
 
     protected virtual void OnTick() { }
 
+    protected virtual void OnStateRefreshed() { }
+
     protected void RaiseDataUpdated() {
         this.DataUpdated?.Invoke();
     }
@@ -105,13 +107,13 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
         var scannedCharacters = this.baseScanner.ScanEntries().ToList();
 
         if (scannedCharacters.Count == 0 && this.currentState.Count > 0 && this.ShouldAbortEmptyScan(expectedCount)) {
+            this.OnStateRefreshed();
             this.RaiseDataUpdated();
             return;
         }
 
         var newState = new Dictionary<ulong, Character>();
 
-        // Only retain previous entries if the native proxy returned a partially loaded page (e.g. >200-member FC)
         if (scannedCharacters.Count < expectedCount) {
             foreach (var existing in this.currentState) {
                 if (existing.ContentId > 0) newState[existing.ContentId] = existing;
@@ -123,6 +125,7 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
         }
 
         this.currentState = newState.Values.ToList();
+        this.OnStateRefreshed();
         this.RaiseDataUpdated();
     }
 

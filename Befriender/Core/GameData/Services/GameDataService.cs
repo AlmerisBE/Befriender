@@ -116,10 +116,10 @@ public class GameDataService : IGameDataService {
             return false;
         }
 
+        if (state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.AnotherWorld)) return true;
+
         var localPlayer = this.objectTable.LocalPlayer;
-        if (localPlayer == null) {
-            return currentWorldId > 0 && currentWorldId != homeWorldId;
-        }
+        if (localPlayer == null) return currentWorldId > 0 && currentWorldId != homeWorldId;
 
         var localWorldId = localPlayer.CurrentWorld.RowId;
         var friendWorldId = currentWorldId > 0 ? currentWorldId : homeWorldId;

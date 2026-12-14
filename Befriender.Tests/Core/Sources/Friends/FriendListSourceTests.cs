@@ -11,33 +11,50 @@ using Xunit;
 
 public class FriendListSourceTests {
     private IFriendListScanner mockScanner;
+    private INativeFriendListRefresher mockNativeRefresher;
     private IFramework mockFramework;
     private IClientState mockClientState;
 
     public FriendListSourceTests() {
         this.mockScanner = Substitute.For<IFriendListScanner>();
+        this.mockNativeRefresher = Substitute.For<INativeFriendListRefresher>();
         this.mockFramework = Substitute.For<IFramework>();
         this.mockClientState = Substitute.For<IClientState>();
     }
 
     private FriendListSource CreateSource() {
-        return new FriendListSource(this.mockScanner, this.mockFramework, this.mockClientState);
+        return new FriendListSource(
+            this.mockScanner,
+            this.mockNativeRefresher,
+            this.mockFramework,
+            this.mockClientState);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void RequestRefresh_ExecutesSilentServerUpdate_RegardlessOfUserInitiation(bool isUserInitiated) {
+    [Fact]
+    public void RequestRefresh_WhenSilentNativeRefreshSucceeds_SkipsFallbackProxyRequest() {
+        this.mockNativeRefresher.TryTriggerSilentRefresh(true).Returns(true);
         using var source = this.CreateSource();
 
-        source.RequestRefresh(isUserInitiated);
+        source.RequestRefresh(true);
 
-        this.mockScanner.Received(1).RequestServerUpdate();
+        this.mockNativeRefresher.Received(1).TryTriggerSilentRefresh(true);
+        this.mockScanner.DidNotReceive().RequestServerUpdate();
         Assert.True(source.IsSyncing);
     }
 
     [Fact]
-    public void RefreshState_RemovesDepartedFriends_WhenCompleteScanContainsFewerEntries() {
+    public void RequestRefresh_WhenSilentNativeRefreshDeclined_FallsBackToSilentProxyServerUpdate() {
+        this.mockNativeRefresher.TryTriggerSilentRefresh(false).Returns(false);
+        using var source = this.CreateSource();
+
+        source.RequestRefresh(false);
+
+        this.mockNativeRefresher.Received(1).TryTriggerSilentRefresh(false);
+        this.mockScanner.Received(1).RequestServerUpdate();
+    }
+
+    [Fact]
+    public void RefreshState_NotifiesNativeRefresherAndRemovesDepartedFriends() {
         using var source = this.CreateSource();
         var refreshMethod = typeof(FriendListSource).BaseType?.GetMethod("RefreshState", BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -47,6 +64,8 @@ public class FriendListSourceTests {
             new Character { ContentId = 20UL, Name = "Friend B" }
         });
         refreshMethod?.Invoke(source, null);
+
+        this.mockNativeRefresher.Received(1).NotifyDataSynchronized();
         Assert.Equal(2, source.GetCurrentState().Count());
 
         this.mockScanner.GetEntryCount().Returns(1);

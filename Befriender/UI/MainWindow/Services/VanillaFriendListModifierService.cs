@@ -51,7 +51,7 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
             this.activeNodesThisFrame.Clear();
 
             var addon = (AtkUnitBase*)args.Addon.Address;
-            if (addon == null || !addon->IsVisible) {
+            if (addon == null || !addon->IsVisible || addon->Alpha == 0) {
                 this.originalNodeStates.Clear();
                 return;
             }

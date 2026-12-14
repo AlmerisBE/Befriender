@@ -172,8 +172,15 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
 
                 if (incoming.IsOnline) {
                     existing.LastSeenAt = DateTime.Now;
-                    if (incoming.CurrentWorldId > 0) existing.CurrentWorldId = incoming.CurrentWorldId;
+
+                    if (incoming.CurrentWorldId > 0) {
+                        if (existing.CurrentWorldId != incoming.CurrentWorldId && incoming.LocationId == 0) existing.LocationId = 0;
+                        existing.CurrentWorldId = incoming.CurrentWorldId;
+                    }
+
                     if (incoming.LocationId > 0) existing.LocationId = incoming.LocationId;
+                    else if (source.Priority >= 10) existing.LocationId = 0;
+
                     if (incoming.JobId > 0) existing.JobId = incoming.JobId;
                     if (incoming.Level > 0) existing.Level = incoming.Level;
                 }
@@ -193,18 +200,24 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
                 }
             }
 
-            // 3. Re-evaluate absolute online state across all active sources
+            // 3. Re-evaluate absolute online state across all active sources using highest source priority
             foreach (var character in this.masterList) {
                 if (!character.IsActivelyTracked) continue;
 
                 bool isAnySourceOnline = false;
                 ulong activeMask = 0;
+                int highestOnlinePriority = int.MinValue;
 
                 foreach (var sourceId in character.ActiveSourceIds) {
                     if (character.SourceSpecificData.TryGetValue(sourceId, out var data)) {
                         if (data.TryGetValue("IsOnline", out var isOnlineStr) && bool.TryParse(isOnlineStr, out var isOnline) && isOnline) {
                             isAnySourceOnline = true;
-                            if (data.TryGetValue("OnlineStateMask", out var maskStr) && ulong.TryParse(maskStr, out var mask)) activeMask = mask;
+                            int sourcePriority = this.sources.FirstOrDefault(s => s.SourceId == sourceId)?.Priority ?? 0;
+
+                            if (sourcePriority >= highestOnlinePriority) {
+                                highestOnlinePriority = sourcePriority;
+                                if (data.TryGetValue("OnlineStateMask", out var maskStr) && ulong.TryParse(maskStr, out var mask)) activeMask = mask;
+                            }
                         }
                     }
                 }
