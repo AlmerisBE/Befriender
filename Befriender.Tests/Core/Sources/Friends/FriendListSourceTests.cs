@@ -12,61 +12,87 @@ using Xunit;
 
 public class FriendListSourceTests {
     private IFriendListScanner mockScanner;
-    private INativeFriendListRefresher mockNativeRefresher;
+    private IFriendListWindowController mockWindowController;
     private IFramework mockFramework;
     private IClientState mockClientState;
 
     public FriendListSourceTests() {
         this.mockScanner = Substitute.For<IFriendListScanner>();
-        this.mockNativeRefresher = Substitute.For<INativeFriendListRefresher>();
+        this.mockWindowController = Substitute.For<IFriendListWindowController>();
         this.mockFramework = Substitute.For<IFramework>();
         this.mockClientState = Substitute.For<IClientState>();
-        this.mockNativeRefresher.CanCompleteRefresh.Returns(true);
     }
 
     private FriendListSource CreateSource() {
         return new FriendListSource(
             this.mockScanner,
-            this.mockNativeRefresher,
+            this.mockWindowController,
             this.mockFramework,
             this.mockClientState);
     }
 
-    [Theory]
-    [InlineData(SilentRefreshAttemptResult.SkippedCooldown)]
-    [InlineData(SilentRefreshAttemptResult.DeferredClientBusy)]
-    public void RequestRefresh_WhenSkippedOrDeferred_NeverCallsDestructiveProxyRequestServerUpdate(SilentRefreshAttemptResult attemptResult) {
-        this.mockNativeRefresher.TryTriggerSilentRefresh(false).Returns(attemptResult);
-        using var source = this.CreateSource();
-
-        source.RequestRefresh(false);
-
-        this.mockScanner.DidNotReceive().RequestServerUpdate();
-        Assert.False(source.IsSyncing);
-    }
-
     [Fact]
-    public void OnTick_RetriesDeferredSilentRefresh_OnceClientBecomesIdle() {
-        this.mockNativeRefresher.TryTriggerSilentRefresh(false).Returns(
-            SilentRefreshAttemptResult.DeferredClientBusy,
-            SilentRefreshAttemptResult.Started);
-
+    public void RequestRefresh_WithUserInitiatedTrue_OpensNativeListNormally_ScansAndClosesAfterDelay() {
+        this.mockWindowController.OpenFriendList().Returns(true);
         using var source = this.CreateSource();
-        source.RequestRefresh(false);
+        source.ManualOpenDuration = TimeSpan.Zero;
 
-        typeof(FriendListSource)
-            .GetField("nextDeferredRetryUtc", BindingFlags.NonPublic | BindingFlags.Instance)?
-            .SetValue(source, DateTime.UtcNow.AddSeconds(-1));
+        this.mockScanner.GetEntryCount().Returns(1);
+        this.mockScanner.ScanEntries().Returns(new[] {
+            new Character { ContentId = 10UL, Name = "CrossWorld Friend", IsOnline = true }
+        });
+
+        source.RequestRefresh(true);
+
+        this.mockWindowController.Received(1).OpenFriendList();
+        this.mockWindowController.DidNotReceive().CloseFriendList();
+        Assert.True(source.IsSyncing);
 
         var updateMethod = typeof(FriendListSource).BaseType?.GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
         updateMethod?.Invoke(source, new object[] { this.mockFramework });
 
-        this.mockNativeRefresher.Received(2).TryTriggerSilentRefresh(false);
+        this.mockWindowController.Received(1).CloseFriendList();
+        Assert.Single(source.GetCurrentState());
+    }
+
+    [Fact]
+    public void RequestRefresh_WithUserInitiatedFalse_NeverOpensNativeWindow_AndPreservesLoadedCrossWorldState() {
+        using var source = this.CreateSource();
+        var refreshMethod = typeof(FriendListSource).BaseType?.GetMethod("RefreshState", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        this.mockScanner.GetEntryCount().Returns(1);
+        this.mockScanner.ScanEntries().Returns(new[] {
+            new Character { ContentId = 10UL, Name = "CrossWorld Friend", IsOnline = true }
+        });
+        refreshMethod?.Invoke(source, null);
+        this.mockScanner.ClearReceivedCalls();
+
+        // Automated background sync must not open UI nor call destructive RequestServerUpdate when data is already loaded
+        source.RequestRefresh(false);
+
+        this.mockWindowController.DidNotReceive().OpenFriendList();
         this.mockScanner.DidNotReceive().RequestServerUpdate();
     }
 
     [Fact]
-    public void RefreshState_NotifiesNativeRefresherAndRemovesDepartedFriends() {
+    public void ManualToggleTriggered_CancelsPendingAutoCloseTimer() {
+        this.mockWindowController.OpenFriendList().Returns(true);
+        using var source = this.CreateSource();
+        source.ManualOpenDuration = TimeSpan.Zero;
+
+        source.RequestRefresh(true);
+
+        // User clicks the status bar native list button manually before auto-close fires
+        this.mockWindowController.ManualToggleTriggered += Raise.Event<Action>();
+
+        var updateMethod = typeof(FriendListSource).BaseType?.GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
+        updateMethod?.Invoke(source, new object[] { this.mockFramework });
+
+        this.mockWindowController.DidNotReceive().CloseFriendList();
+    }
+
+    [Fact]
+    public void RefreshState_RemovesDepartedFriends_WhenCompleteScanContainsFewerEntries() {
         using var source = this.CreateSource();
         var refreshMethod = typeof(FriendListSource).BaseType?.GetMethod("RefreshState", BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -76,8 +102,6 @@ public class FriendListSourceTests {
             new Character { ContentId = 20UL, Name = "Friend B" }
         });
         refreshMethod?.Invoke(source, null);
-
-        this.mockNativeRefresher.Received(1).NotifyDataSynchronized();
         Assert.Equal(2, source.GetCurrentState().Count());
 
         this.mockScanner.GetEntryCount().Returns(1);

@@ -7,6 +7,7 @@ using Befriender.UI.MainWindow.Contracts;
 using Befriender.UI.Theme.Contracts;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
+using Dalamud.Interface.Components;
 using System;
 using System.Diagnostics;
 using System.Linq;
@@ -105,6 +106,8 @@ public class ConfigTab : ITab {
 
         ImGui.Spacing();
         ImGui.Text(this.loc.Translate("Config_AutomationSettings"));
+        ImGui.SameLine();
+        ImGuiComponents.HelpMarker(this.loc.Translate("Tooltip_CrossWorldSyncHelp"));
         ImGui.Separator();
 
         bool syncOnLogin = config.SyncOnLogin;

@@ -3,7 +3,6 @@
 using Befriender.Core.Configuration.Contracts;
 using Befriender.Core.Sources.Common;
 using Befriender.Core.Sources.FreeCompany.Contracts;
-using Befriender.Core.Sources.Friends.Contracts;
 using Dalamud.Plugin.Services;
 using System;
 
@@ -11,7 +10,6 @@ public class FreeCompanySource : AbstractPolledCharacterSource {
     private IFreeCompanyScanner scanner;
     private IObjectTable objectTable;
     private IConfigurationService configService;
-    private INativeFriendListRefresher? friendListRefresher;
 
     private bool hasAttemptedAutoOpenThisSession;
     private bool isWaitingToOpenNativeList;
@@ -29,14 +27,12 @@ public class FreeCompanySource : AbstractPolledCharacterSource {
         IFramework framework,
         IObjectTable objectTable,
         IClientState clientState,
-        IConfigurationService configService,
-        INativeFriendListRefresher? friendListRefresher = null)
+        IConfigurationService configService)
         : base(scanner, framework, clientState) {
 
         this.scanner = scanner;
         this.objectTable = objectTable;
         this.configService = configService;
-        this.friendListRefresher = friendListRefresher;
     }
 
     protected override void OnLogout(int type, int code) {
@@ -57,11 +53,9 @@ public class FreeCompanySource : AbstractPolledCharacterSource {
         }
 
         if (shouldOpenNativeUi && this.scanner.CanToggleNativeList()) {
-            if (this.friendListRefresher != null && this.friendListRefresher.IsRefreshing) {
-                this.isWaitingToOpenNativeList = true;
-                this.frameDelay = 10;
-            }
-            else this.OpenNativeFreeCompanyWindow();
+            // Stagger execution by 20 frames so MainCommand 27 never collides on the same frame as MainCommand 13
+            this.isWaitingToOpenNativeList = true;
+            this.frameDelay = 20;
         }
         else {
             this.CancelPendingRefreshFlag();
@@ -69,24 +63,19 @@ public class FreeCompanySource : AbstractPolledCharacterSource {
         }
     }
 
-    private void OpenNativeFreeCompanyWindow() {
-        if (!this.scanner.CanToggleNativeList()) {
-            this.isWaitingToOpenNativeList = false;
-            return;
-        }
-
-        this.isWaitingToOpenNativeList = false;
-        this.scanner.ToggleNativeList();
-        this.isNativeListOpen = true;
-        this.frameDelay = 10;
-    }
-
     protected override void OnTick() {
         if (this.isWaitingToOpenNativeList) {
-            if (this.friendListRefresher != null && this.friendListRefresher.IsRefreshing) return;
+            if (this.frameDelay > 0) {
+                this.frameDelay--;
+                return;
+            }
 
-            if (this.frameDelay > 0) this.frameDelay--;
-            else this.OpenNativeFreeCompanyWindow();
+            this.isWaitingToOpenNativeList = false;
+            if (!this.scanner.CanToggleNativeList()) return;
+
+            this.scanner.ToggleNativeList();
+            this.isNativeListOpen = true;
+            this.frameDelay = 15;
             return;
         }
 

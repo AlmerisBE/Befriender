@@ -2,11 +2,12 @@
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Localization.Contracts;
-using Befriender.Core.Sources.Friends.Contracts;
+using Befriender.UI.MainWindow.Contracts;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,7 +16,7 @@ public class FriendStatusBarComponent : IDisposable {
     private ICharacterRegistry registry;
     private ILocalizationService loc;
     private ICharacterSource? friendSource;
-    private INativeFriendListRefresher? nativeRefresher;
+    private INativeFriendListLauncher? nativeLauncher;
 
     private DateTime lastSyncTime = DateTime.MinValue;
     private int onlineCount;
@@ -27,12 +28,20 @@ public class FriendStatusBarComponent : IDisposable {
     public FriendStatusBarComponent(
         ICharacterRegistry registry,
         IEnumerable<ICharacterSource> sources,
+        ILocalizationService loc)
+        : this(registry, sources, loc, null) {
+    }
+
+    [ActivatorUtilitiesConstructor]
+    public FriendStatusBarComponent(
+        ICharacterRegistry registry,
+        IEnumerable<ICharacterSource> sources,
         ILocalizationService loc,
-        INativeFriendListRefresher? nativeRefresher = null) {
+        INativeFriendListLauncher? nativeLauncher) {
 
         this.registry = registry;
         this.loc = loc;
-        this.nativeRefresher = nativeRefresher;
+        this.nativeLauncher = nativeLauncher;
 
         this.friendSource = sources.FirstOrDefault(s => s.Name == "FriendList");
         this.registry.RegistryUpdated += this.OnRegistryUpdated;
@@ -70,8 +79,10 @@ public class FriendStatusBarComponent : IDisposable {
     }
 
     public void Draw() {
+        bool isNativeOpen = this.nativeLauncher != null && this.nativeLauncher.IsFriendListOpen;
+
         if (ImGuiComponents.IconButton(FontAwesomeIcon.AddressBook)) {
-            if (this.nativeRefresher != null) this.nativeRefresher.OpenOrRevealNativeWindow();
+            if (this.nativeLauncher != null) this.nativeLauncher.ToggleFriendList();
             else {
                 unsafe {
                     var uiModule = UIModule.Instance();
@@ -80,7 +91,13 @@ public class FriendStatusBarComponent : IDisposable {
             }
         }
 
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.loc.Translate("Tooltip_OpenNativeList"));
+        if (ImGui.IsItemHovered()) {
+            string tooltipKey = isNativeOpen ? "Tooltip_CloseNativeList" : "Tooltip_OpenNativeList";
+            ImGui.SetTooltip(this.loc.Translate(tooltipKey));
+        }
+
+        ImGui.SameLine();
+        ImGuiComponents.HelpMarker(this.loc.Translate("Tooltip_CrossWorldSyncHelp"));
 
         ImGui.SameLine();
 

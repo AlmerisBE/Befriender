@@ -2,7 +2,6 @@
 
 using Befriender.Core.Framework;
 using Befriender.Core.Localization.Contracts;
-using Befriender.Core.Sources.Friends.Contracts;
 using Befriender.UI.Command.Contracts;
 using Befriender.UI.MainWindow.Commands;
 using Befriender.UI.MainWindow.Components;
@@ -21,9 +20,6 @@ public class MainWindowFeature : IFeatureModule {
     public void RegisterServices(IServiceCollection services) {
         services.AddSingleton<IWindowNavigationService, WindowNavigationService>();
         services.AddSingleton<VanillaFriendListModifierService>();
-
-        services.AddSingleton<INativeFriendListDriver, NativeFriendListDriver>();
-        services.AddSingleton<INativeFriendListRefresher, CloakedNativeFriendListRefresher>();
 
         services.AddSingleton<ILocalizationProvider, MainWindowLocalizationProvider>();
 

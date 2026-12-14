@@ -34,19 +34,22 @@ public class FreeCompanySourceTests {
     }
 
     [Fact]
-    public void RequestRefresh_WithUserInitiatedTrue_AndCanToggleTrue_TogglesNativeListAndClosesAfterDelay() {
+    public void RequestRefresh_WithUserInitiatedTrue_AndCanToggleTrue_StaggersOpenAndClosesAfterDelay() {
         this.mockConfigService.GetConfig().Returns(new PluginConfiguration { AutoSyncFreeCompanyOnLogin = false });
         this.mockScanner.CanToggleNativeList().Returns(true);
         using var source = this.CreateSource();
 
         source.RequestRefresh(true);
-
-        this.mockScanner.Received(1).ToggleNativeList();
-        this.mockScanner.DidNotReceive().RequestServerUpdate();
+        this.mockScanner.DidNotReceive().ToggleNativeList();
 
         var updateMethod = typeof(FreeCompanySource).BaseType?.GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
-        for (int i = 0; i < 11; i++) updateMethod?.Invoke(source, new object[] { this.mockFramework });
 
+        // Advance 20 delay frames + 1 execution frame to trigger open
+        for (int i = 0; i < 21; i++) updateMethod?.Invoke(source, new object[] { this.mockFramework });
+        this.mockScanner.Received(1).ToggleNativeList();
+
+        // Advance 15 delay frames + 1 execution frame to trigger close
+        for (int i = 0; i < 16; i++) updateMethod?.Invoke(source, new object[] { this.mockFramework });
         this.mockScanner.Received(2).ToggleNativeList();
     }
 

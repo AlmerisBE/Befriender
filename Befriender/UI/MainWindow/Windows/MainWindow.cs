@@ -87,12 +87,8 @@ public class MainWindow : Window, IDisposable {
         this.TitleBarButtons.Add(new TitleBarButton {
             Icon = FontAwesomeIcon.SyncAlt,
             IconOffset = new Vector2(1, 1),
-            ShowTooltip = () => {
-                ImGui.SetTooltip(this.loc.Translate("Action_ManualRefresh"));
-            },
-            Click = (mouseButton) => {
-                this.registry.RequestRefresh(true);
-            }
+            ShowTooltip = () => ImGui.SetTooltip(this.loc.Translate("Tooltip_ManualRefresh")),
+            Click = mouseButton => this.registry.RequestRefresh(true)
         });
     }
 

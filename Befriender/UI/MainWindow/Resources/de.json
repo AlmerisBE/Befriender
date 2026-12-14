@@ -157,7 +157,6 @@
   "Tooltip_Archived": "Archiviert",
   "Tooltip_MissingDeleted": "Fehlt / Gelöscht",
   "Tooltip_Nearby": "In der Nähe",
-  "Tooltip_OpenNativeList": "Native Freundesliste öffnen (Vanilla)",
   "Tooltip_ProximityFormat": "{0}y • {1}",
   "Tooltip_QuickActions": "Schnellaktionen",
   "Tooltip_ToggleFilters": "Filter umschalten",
@@ -178,5 +177,11 @@
   "Column_ClientLanguages": "Client-Sprachen",
   "Column_GrandCompany": "Staatliche Gesellschaft",
   "Column_DateAdded": "Hinzugefügt am",
-  "Section_WorldHistory": "Stammwelt-Historie"
+  "Section_WorldHistory": "Stammwelt-Historie",
+  "Tooltip_OpenNativeList": "Native Freundesliste öffnen (Vanilla)\nVon FFXIV benötigt, um Kontakte auf anderen Welten zu aktualisieren.",
+  "Tooltip_CloseNativeList": "Native Freundesliste schließen (Vanilla)",
+  "Tooltip_ManualRefresh": "Manuell aktualisieren\nÖffnet die native Freundesliste für einige Sekunden, um Kontakte auf anderen Welten zu aktualisieren.",
+  "Tooltip_CrossWorldSyncHelp": "Kontakte auf anderen Welten:\nFFXIV aktualisiert den Status von Freunden außerhalb deiner aktuellen Welt nicht automatisch im Hintergrund.\nKlicke zum Aktualisieren auf die Schaltfläche zur manuellen Aktualisierung (oben rechts in der Titelleiste) oder öffne kurz die native Freundesliste über die Schaltfläche daneben.",
+  "About_CrossWorldHeader": "Aktualisierung weltenübergreifender Kontakte:",
+  "About_CrossWorldDescription": "Aufgrund einer Einschränkung des FFXIV-Clients wird der Status von Freunden auf einer anderen Welt oder einem anderen Datenzentrum nur beim Öffnen der nativen Freundesliste abgerufen. Nutze die Schaltfläche „Manuell aktualisieren“ in der Titelleiste (welche die native Liste normal öffnet und nach einigen Sekunden wieder schließt) oder die Schaltfläche unten links in der Statusleiste."
 }

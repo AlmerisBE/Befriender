@@ -33,6 +33,14 @@ public class AboutTab : ITab {
             ImGui.Separator();
             ImGui.Spacing();
 
+            ImGui.TextDisabled(this.loc.Translate("About_CrossWorldHeader"));
+            ImGui.Spacing();
+            ImGui.TextWrapped(this.loc.Translate("About_CrossWorldDescription"));
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+
             ImGui.TextDisabled(this.loc.Translate("About_FeaturesHeader"));
             ImGui.Spacing();
 
@@ -66,7 +74,9 @@ public class AboutTab : ITab {
                         UseShellExecute = true
                     });
                 }
-                catch { } // Silently ignore if the OS fails to open the browser
+                catch {
+                    // Ignore if the OS fails to open the browser
+                }
             }
 
             ImGui.SameLine();
@@ -78,7 +88,9 @@ public class AboutTab : ITab {
                         UseShellExecute = true
                     });
                 }
-                catch { } // Silently ignore if the OS fails to open the browser
+                catch {
+                    // Ignore if the OS fails to open the browser
+                }
             }
         }
         ImGui.EndChild();
