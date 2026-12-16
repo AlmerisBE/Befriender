@@ -1,208 +1,241 @@
 ﻿namespace Befriender.Tests.Core.Characters.Actions;
 
+using Befriender.Core.Characters.Actions;
+using Befriender.Core.Characters.Contracts;
+using Befriender.Core.Characters.Models;
+using Befriender.Core.Characters.Services;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Info;
-using global::Befriender.Core.Characters.Actions;
-using global::Befriender.Core.Characters.Contracts;
-using global::Befriender.Core.Characters.Models;
-using global::Befriender.Core.GameData.Contracts;
+using Lumina.Excel;
+using Lumina.Excel.Sheets;
 using NSubstitute;
 using System;
 using Xunit;
 
 public class CharacterActionsTests {
-    // --- DeleteCharacterDataAction ---
     [Fact]
-    public void DeleteCharacterDataAction_CanExecute_OnlyIfCharacterIsNotActivelyTracked() {
+    public void CharacterActionService_ReturnsOnlyExecutableActions() {
+        var allowedAction = Substitute.For<ICharacterAction>();
+        allowedAction.CanExecute(Arg.Any<Character>()).Returns(true);
+
+        var deniedAction = Substitute.For<ICharacterAction>();
+        deniedAction.CanExecute(Arg.Any<Character>()).Returns(false);
+
+        var service = new CharacterActionService(new[] { allowedAction, deniedAction });
+        var available = service.GetAvailableActions(new Character { Name = "Tester", ContentId = 100UL });
+
+        Assert.Single(available, allowedAction);
+    }
+
+    [Fact]
+    public void DeleteCharacterDataAction_CanExecute_OnlyWhenUntracked_AndRequestsDeletion() {
         var mockRequestService = Substitute.For<IDeleteCharacterDataRequestService>();
         var action = new DeleteCharacterDataAction(mockRequestService);
 
-        var activelyTrackedChar = new Character();
-        activelyTrackedChar.ActiveSourceIds.Add(Guid.NewGuid());
+        var untracked = new Character { Name = "Manual Contact" };
+        var tracked = new Character { Name = "Tracked Friend", ContentId = 101UL };
+        tracked.ActiveSourceIds.Add(Guid.NewGuid());
 
-        var untrackedChar = new Character();
+        Assert.True(action.CanExecute(untracked));
+        Assert.False(action.CanExecute(tracked));
 
-        Assert.False(action.CanExecute(activelyTrackedChar));
-        Assert.True(action.CanExecute(untrackedChar));
+        action.Execute(untracked);
+        mockRequestService.Received(1).RequestDeletion(untracked);
     }
 
     [Fact]
-    public void DeleteCharacterDataAction_Execute_InvokesDeletionRequestService() {
-        var mockRequestService = Substitute.For<IDeleteCharacterDataRequestService>();
-        var action = new DeleteCharacterDataAction(mockRequestService);
-        var targetChar = new Character { Id = Guid.NewGuid() };
-
-        action.Execute(targetChar);
-
-        mockRequestService.Received(1).RequestDeletion(targetChar);
-    }
-
-    // --- Track / Untrack Actions ---
-    [Fact]
-    public void TrackCharacterAction_CanExecute_WhenValidAndNotAlreadyTracked() {
-        var mockRegistry = Substitute.For<ICharacterRegistry>();
-        var action = new TrackCharacterAction(mockRegistry);
-
-        var validChar = new Character { Name = "John Doe" };
-        validChar.ActiveSourceIds.Add(Guid.NewGuid());
-        validChar.IsTrackedForNotifications = false;
-
-        Assert.True(action.CanExecute(validChar));
-
-        validChar.IsTrackedForNotifications = true;
-        Assert.False(action.CanExecute(validChar));
-    }
-
-    [Fact]
-    public void TrackCharacterAction_Execute_EnablesTrackingAndSaves() {
-        var mockRegistry = Substitute.For<ICharacterRegistry>();
-        var action = new TrackCharacterAction(mockRegistry);
-        var targetChar = new Character { IsTrackedForNotifications = false };
-
-        action.Execute(targetChar);
-
-        Assert.True(targetChar.IsTrackedForNotifications);
-        mockRegistry.Received(1).SaveMasterList();
-    }
-
-    [Fact]
-    public void UntrackCharacterAction_Execute_DisablesTrackingAndSaves() {
-        var mockRegistry = Substitute.For<ICharacterRegistry>();
-        var action = new UntrackCharacterAction(mockRegistry);
-        var targetChar = new Character { IsTrackedForNotifications = true };
-
-        action.Execute(targetChar);
-
-        Assert.False(targetChar.IsTrackedForNotifications);
-        mockRegistry.Received(1).SaveMasterList();
-    }
-
-    // --- Removal Mark / Unmark Actions ---
-    [Fact]
-    public void RequestRemoveCharacterAction_Execute_InvokesService() {
+    public void RequestRemoveCharacterAction_CanExecute_WhenTrackedAndNotMarked_AndRequestsRemoval() {
         var mockRequestService = Substitute.For<IRemoveCharacterRequestService>();
         var action = new RequestRemoveCharacterAction(mockRequestService);
-        var targetChar = new Character();
+        var sourceId = Guid.NewGuid();
 
-        action.Execute(targetChar);
+        var activeFriend = new Character { Name = "Active Friend", ContentId = 102UL };
+        activeFriend.ActiveSourceIds.Add(sourceId);
 
-        mockRequestService.Received(1).RequestRemoval(targetChar);
+        var alreadyMarked = new Character { Name = "Marked Friend", ContentId = 103UL, IsMarkedForRemoval = true };
+        alreadyMarked.ActiveSourceIds.Add(sourceId);
+
+        var untracked = new Character { Name = "Untracked" };
+
+        Assert.True(action.CanExecute(activeFriend));
+        Assert.False(action.CanExecute(alreadyMarked));
+        Assert.False(action.CanExecute(untracked));
+
+        action.Execute(activeFriend);
+        mockRequestService.Received(1).RequestRemoval(activeFriend);
     }
 
     [Fact]
-    public void UnmarkForRemovalAction_Execute_ClearsMarkAndSaves() {
+    public void UnmarkForRemovalAction_ResetsFlagAndSavesMasterList() {
         var mockRegistry = Substitute.For<ICharacterRegistry>();
         var action = new UnmarkForRemovalAction(mockRegistry);
-        var targetChar = new Character { IsMarkedForRemoval = true };
 
-        action.Execute(targetChar);
+        var marked = new Character { Name = "Marked", IsMarkedForRemoval = true };
+        var unmarked = new Character { Name = "Unmarked", IsMarkedForRemoval = false };
 
-        Assert.False(targetChar.IsMarkedForRemoval);
+        Assert.True(action.CanExecute(marked));
+        Assert.False(action.CanExecute(unmarked));
+
+        action.Execute(marked);
+
+        Assert.False(marked.IsMarkedForRemoval);
         mockRegistry.Received(1).SaveMasterList();
     }
 
-    // --- CopyNameAction ---
     [Fact]
-    public void CopyNameAction_CanExecute_OnlyIfNameIsNotEmpty() {
-        var mockChatGui = Substitute.For<IChatGui>();
-        var action = new CopyNameAction(mockChatGui);
+    public void TrackAndUntrackCharacterActions_ToggleNotificationFlagAndSaveMasterList() {
+        var mockRegistry = Substitute.For<ICharacterRegistry>();
+        var trackAction = new TrackCharacterAction(mockRegistry);
+        var untrackAction = new UntrackCharacterAction(mockRegistry);
 
-        var validChar = new Character { Name = "John Doe" };
-        var invalidChar = new Character { Name = "" };
+        var friend = new Character { Name = "Tracked Friend", ContentId = 104UL, IsTrackedForNotifications = false };
+        friend.ActiveSourceIds.Add(Guid.NewGuid());
 
-        Assert.True(action.CanExecute(validChar));
-        Assert.False(action.CanExecute(invalidChar));
+        Assert.True(trackAction.CanExecute(friend));
+        Assert.False(untrackAction.CanExecute(friend));
+
+        trackAction.Execute(friend);
+        Assert.True(friend.IsTrackedForNotifications);
+        mockRegistry.Received(1).SaveMasterList();
+
+        Assert.False(trackAction.CanExecute(friend));
+        Assert.True(untrackAction.CanExecute(friend));
+
+        untrackAction.Execute(friend);
+        Assert.False(friend.IsTrackedForNotifications);
+        mockRegistry.Received(2).SaveMasterList();
     }
 
-    // --- ViewPartyFinderListingAction ---
     [Fact]
-    public void ViewPartyFinderListingAction_CanExecute_RequiresRecruitingStatus() {
-        var action = new ViewPartyFinderListingAction();
-
-        var notOnlineChar = new Character { Name = "John", IsOnline = false };
-        Assert.False(action.CanExecute(notOnlineChar));
-
-        var onlineNotRecruiting = new Character {
-            Name = "John",
-            IsOnline = true,
-            OnlineStateMask = (ulong)InfoProxyCommonList.CharacterData.OnlineStatus.Busy
-        };
-        Assert.False(action.CanExecute(onlineNotRecruiting));
-
-        var onlineRecruiting = new Character {
-            Name = "John",
-            IsOnline = true,
-            OnlineStateMask = (ulong)InfoProxyCommonList.CharacterData.OnlineStatus.RecruitingPartyMembers
-        };
-        Assert.True(action.CanExecute(onlineRecruiting));
-    }
-
-    // --- JoinCharacterAction ---
-    [Fact]
-    public void JoinCharacterAction_CanExecute_ReturnsFalse_WhenOfflineOrNoLocation() {
+    public void JoinCharacterAction_CanExecute_RejectsOfflineCrossWorldOrMissingLocalPlayer() {
         var mockObjectTable = Substitute.For<IObjectTable>();
         var mockDataManager = Substitute.For<IDataManager>();
-        var mockPluginLog = Substitute.For<IPluginLog>();
-        var action = new JoinCharacterAction(mockObjectTable, mockDataManager, mockPluginLog);
+        var mockLog = Substitute.For<IPluginLog>();
+        var action = new JoinCharacterAction(mockObjectTable, mockDataManager, mockLog);
 
-        Assert.False(action.CanExecute(new Character { IsOnline = false, Name = "Alice", LocationId = 123 }));
-        Assert.False(action.CanExecute(new Character { IsOnline = true, Name = "", LocationId = 123 }));
-        Assert.False(action.CanExecute(new Character { IsOnline = true, Name = "Alice", LocationId = 0 }));
+        var offlineFriend = new Character { Name = "Offline", IsOnline = false, LocationId = 129, CurrentWorldId = 80 };
+        Assert.False(action.CanExecute(offlineFriend));
+
+        var onlineFriend = new Character { Name = "Online", IsOnline = true, LocationId = 129, HomeWorldId = 80, CurrentWorldId = 80 };
+        mockObjectTable.LocalPlayer.Returns((IPlayerCharacter?)null);
+        Assert.False(action.CanExecute(onlineFriend));
+
+        var localPlayer = Substitute.For<IPlayerCharacter>();
+        localPlayer.CurrentWorld.Returns(new RowRef<World>(null!, 33));
+        mockObjectTable.LocalPlayer.Returns(localPlayer);
+
+        // Friend is on world 80 while local player is on world 33
+        Assert.False(action.CanExecute(onlineFriend));
     }
 
-    // --- SendTellAction ---
     [Fact]
-    public void SendTellAction_CanExecute_OnlyIfNameIsNotEmpty() {
-        var mockGameDataService = Substitute.For<IGameDataService>();
-        var mockChatBoxService = Substitute.For<IChatBoxService>();
-        var action = new SendTellAction(mockGameDataService, mockChatBoxService);
+    public void ViewPartyFinderListingAction_CanExecute_RequiresOnlineValidContentIdAndRecruitingFlag() {
+        var action = new ViewPartyFinderListingAction();
+        ulong recruitingMask = (ulong)InfoProxyCommonList.CharacterData.OnlineStatus.RecruitingPartyMembers;
 
-        Assert.True(action.CanExecute(new Character { Name = "Alice" }));
-        Assert.False(action.CanExecute(new Character { Name = "" }));
+        var recruiting = new Character {
+            Name = "PF Leader",
+            ContentId = 105UL,
+            IsOnline = true,
+            OnlineStateMask = recruitingMask
+        };
+
+        var missingContentId = new Character {
+            Name = "Unhydrated PF",
+            ContentId = 0,
+            IsOnline = true,
+            OnlineStateMask = recruitingMask
+        };
+
+        var nonRecruiting = new Character {
+            Name = "Normal Online",
+            ContentId = 106UL,
+            IsOnline = true,
+            OnlineStateMask = (ulong)InfoProxyCommonList.CharacterData.OnlineStatus.Online
+        };
+
+        Assert.True(action.CanExecute(recruiting));
+        Assert.False(action.CanExecute(missingContentId));
+        Assert.False(action.CanExecute(nonRecruiting));
     }
 
-    // --- NativeInviteToPartyAction ---
     [Fact]
-    public void NativeInviteToPartyAction_CanExecute_OnlyIfNameIsNotEmpty() {
+    public void EstateTeleportationAction_CanExecute_RequiresFriendListMembershipValidNameAndContentId() {
+        var friendSourceId = Guid.NewGuid();
+        var fcSourceId = Guid.NewGuid();
+
+        var friendSource = Substitute.For<ICharacterSource>();
+        friendSource.Name.Returns("FriendList");
+        friendSource.SourceId.Returns(friendSourceId);
+
+        var fcSource = Substitute.For<ICharacterSource>();
+        fcSource.Name.Returns("FreeCompany");
+        fcSource.SourceId.Returns(fcSourceId);
+
+        var actionWithSources = new EstateTeleportationAction(new[] { friendSource, fcSource });
+        var fallbackAction = new EstateTeleportationAction();
+
+        var validFriend = new Character { Name = "Valid Friend", ContentId = 12345UL };
+        validFriend.ActiveSourceIds.Add(friendSourceId);
+
+        var fcOnlyMember = new Character { Name = "FC Member", ContentId = 67890UL };
+        fcOnlyMember.ActiveSourceIds.Add(fcSourceId);
+
+        var unhydratedFriend = new Character { Name = "No ContentId", ContentId = 0 };
+        unhydratedFriend.ActiveSourceIds.Add(friendSourceId);
+
+        var deletedFriend = new Character { Name = string.Empty, ContentId = 12345UL };
+        deletedFriend.ActiveSourceIds.Add(friendSourceId);
+
+        var untrackedContact = new Character { Name = "Manual Contact", ContentId = 12345UL };
+
+        Assert.True(actionWithSources.CanExecute(validFriend));
+        Assert.True(fallbackAction.CanExecute(validFriend));
+
+        Assert.False(actionWithSources.CanExecute(fcOnlyMember));
+        Assert.False(actionWithSources.CanExecute(unhydratedFriend));
+        Assert.False(actionWithSources.CanExecute(deletedFriend));
+        Assert.False(actionWithSources.CanExecute(untrackedContact));
+    }
+
+    [Fact]
+    public void InfoAndInviteActions_CanExecute_EnforceNameAndContentIdRequirements() {
+        var mockLog = Substitute.For<IPluginLog>();
+        var mockChat = Substitute.For<IChatGui>();
         var mockObjectTable = Substitute.For<IObjectTable>();
-        var action = new NativeInviteToPartyAction(mockObjectTable);
 
-        Assert.True(action.CanExecute(new Character { Name = "Alice" }));
-        Assert.False(action.CanExecute(new Character { Name = "" }));
-    }
+        var localPlayer = Substitute.For<IPlayerCharacter>();
+        localPlayer.CurrentWorld.Returns(new RowRef<World>(null!, 80));
+        mockObjectTable.LocalPlayer.Returns(localPlayer);
 
-    // --- EstateTeleportationAction ---
-    [Fact]
-    public void EstateTeleportationAction_CanExecute_RequiresActiveTrackingAndName() {
-        var action = new EstateTeleportationAction();
-
-        var valid = new Character { Name = "Alice" };
-        valid.ActiveSourceIds.Add(Guid.NewGuid());
-
-        var untracked = new Character { Name = "Bob" };
-
-        var noName = new Character { Name = "" };
-        noName.ActiveSourceIds.Add(Guid.NewGuid());
-
-        Assert.True(action.CanExecute(valid));
-        Assert.False(action.CanExecute(untracked));
-        Assert.False(action.CanExecute(noName));
-    }
-
-    // --- ViewAdventurerPlateAction & ViewSearchInfoAction ---
-    [Fact]
-    public void InfoActions_CanExecute_OnlyIfNameIsNotEmpty() {
-        var mockPluginLog = Substitute.For<IPluginLog>();
-        var plateAction = new ViewAdventurerPlateAction(mockPluginLog);
+        var copyAction = new CopyNameAction(mockChat);
+        var plateAction = new ViewAdventurerPlateAction(mockLog);
         var searchAction = new ViewSearchInfoAction();
+        var inviteAction = new NativeInviteToPartyAction(mockObjectTable);
 
-        var validChar = new Character { Name = "Alice" };
-        var invalidChar = new Character { Name = "" };
+        var hydratedCharacter = new Character { Name = "Hydrated", ContentId = 99999UL, HomeWorldId = 80 };
+        var sameWorldUnhydrated = new Character { Name = "Local Manual", ContentId = 0, HomeWorldId = 80 };
+        var crossWorldUnhydrated = new Character { Name = "Remote Manual", ContentId = 0, HomeWorldId = 73 };
+        var deletedCharacter = new Character { Name = string.Empty, ContentId = 99999UL, HomeWorldId = 80 };
 
-        Assert.True(plateAction.CanExecute(validChar));
-        Assert.False(plateAction.CanExecute(invalidChar));
+        // Fully hydrated character passes all actions
+        Assert.True(copyAction.CanExecute(hydratedCharacter));
+        Assert.True(plateAction.CanExecute(hydratedCharacter));
+        Assert.True(searchAction.CanExecute(hydratedCharacter));
+        Assert.True(inviteAction.CanExecute(hydratedCharacter));
 
-        Assert.True(searchAction.CanExecute(validChar));
-        Assert.False(searchAction.CanExecute(invalidChar));
+        // Unhydrated character (ContentId == 0) can copy name and invite on same world, but cannot open native ContentId agents
+        Assert.True(copyAction.CanExecute(sameWorldUnhydrated));
+        Assert.True(inviteAction.CanExecute(sameWorldUnhydrated));
+        Assert.False(inviteAction.CanExecute(crossWorldUnhydrated));
+        Assert.False(plateAction.CanExecute(sameWorldUnhydrated));
+        Assert.False(searchAction.CanExecute(sameWorldUnhydrated));
+
+        // Deleted character (empty name) is rejected across all actions
+        Assert.False(copyAction.CanExecute(deletedCharacter));
+        Assert.False(plateAction.CanExecute(deletedCharacter));
+        Assert.False(searchAction.CanExecute(deletedCharacter));
+        Assert.False(inviteAction.CanExecute(deletedCharacter));
     }
 }

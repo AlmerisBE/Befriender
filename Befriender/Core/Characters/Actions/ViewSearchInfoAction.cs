@@ -9,6 +9,11 @@ using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using System;
 
 public unsafe class ViewSearchInfoAction : ICharacterAction {
+    private static readonly InfoProxyId[] SearchableProxies = {
+        InfoProxyId.FriendList,
+        InfoProxyId.FreeCompanyMember
+    };
+
     public Guid ActionId { get; } = Guid.Parse("A1000000-0000-0000-0000-000000000025");
     public string InternalName => "Action_ViewSearchInfo";
     public FontAwesomeIcon Icon => FontAwesomeIcon.InfoCircle;
@@ -18,22 +23,33 @@ public unsafe class ViewSearchInfoAction : ICharacterAction {
     }
 
     public void Execute(Character character) {
+        if (character.ContentId == 0) return;
+
         var uiModule = UIModule.Instance();
         if (uiModule == null) return;
 
         var infoModule = uiModule->GetInfoModule();
         if (infoModule == null) return;
 
-        var friendProxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(InfoProxyId.FriendList);
-        if (friendProxy == null) return;
+        foreach (var proxyId in SearchableProxies) {
+            if (TryOpenSearchInfoFromProxy(infoModule, proxyId, character.ContentId)) return;
+        }
+    }
 
-        var count = friendProxy->InfoProxyPageInterface.InfoProxyInterface.GetEntryCount();
+    private static bool TryOpenSearchInfoFromProxy(InfoModule* infoModule, InfoProxyId proxyId, ulong contentId) {
+        var proxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(proxyId);
+        if (proxy == null) return false;
+
+        var count = proxy->InfoProxyPageInterface.InfoProxyInterface.GetEntryCount();
         for (uint i = 0; i < count; i++) {
-            var entry = friendProxy->GetEntry(i);
-            if (entry != null && entry->ContentId == character.ContentId) {
-                AgentDetail.Instance()->OpenForCharacterData(entry);
-                break;
+            var entry = proxy->GetEntry(i);
+            if (entry != null && entry->ContentId == contentId) {
+                var agent = AgentDetail.Instance();
+                if (agent != null) agent->OpenForCharacterData(entry);
+                return true;
             }
         }
+
+        return false;
     }
 }

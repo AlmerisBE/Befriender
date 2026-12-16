@@ -20,19 +20,24 @@ public unsafe class NativeInviteToPartyAction : ICharacterAction {
     }
 
     public bool CanExecute(Character character) {
-        return !string.IsNullOrEmpty(character.Name);
+        if (string.IsNullOrEmpty(character.Name)) return false;
+
+        var localPlayer = this.objectTable.LocalPlayer;
+        if (localPlayer == null) return character.ContentId > 0;
+
+        var localWorldId = localPlayer.CurrentWorld.RowId;
+        var targetWorldId = character.CurrentWorldId > 0 ? character.CurrentWorldId : character.HomeWorldId;
+
+        // Same-world invites can resolve by Name + HomeWorldId, whereas cross-world invites require a valid ContentId
+        return targetWorldId == localWorldId || character.ContentId > 0;
     }
 
     public void Execute(Character character) {
         var inviteProxy = InfoProxyPartyInvite.Instance();
-        if (inviteProxy == null) {
-            return;
-        }
+        if (inviteProxy == null) return;
 
         var localPlayer = this.objectTable.LocalPlayer;
-        if (localPlayer == null) {
-            return;
-        }
+        if (localPlayer == null) return;
 
         var localWorldId = localPlayer.CurrentWorld.RowId;
         var targetWorldId = character.CurrentWorldId > 0 ? character.CurrentWorldId : character.HomeWorldId;
@@ -43,7 +48,7 @@ public unsafe class NativeInviteToPartyAction : ICharacterAction {
                 inviteProxy->InviteToParty(character.ContentId, namePtr, (ushort)character.HomeWorldId);
             }
         }
-        else {
+        else if (character.ContentId > 0) {
             inviteProxy->InviteToPartyContentId(character.ContentId, (ushort)targetWorldId);
         }
     }
