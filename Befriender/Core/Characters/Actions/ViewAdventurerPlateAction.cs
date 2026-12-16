@@ -19,15 +19,13 @@ public unsafe class ViewAdventurerPlateAction : ICharacterAction {
     }
 
     public bool CanExecute(Character character) {
-        return !string.IsNullOrEmpty(character.Name);
+        return !string.IsNullOrEmpty(character.Name) && character.ContentId > 0;
     }
 
     public void Execute(Character character) {
         try {
             var agent = AgentCharaCard.Instance();
-            if (agent != null) {
-                agent->OpenCharaCard(character.ContentId);
-            }
+            if (agent != null) agent->OpenCharaCard(character.ContentId);
         }
         catch (Exception ex) {
             this.pluginLog.Error(ex, "Unable to open adventurer plate natively.");

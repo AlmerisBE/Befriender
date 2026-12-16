@@ -1,123 +1,85 @@
 ﻿namespace Befriender.Core.Sources.Friends;
 
-using Befriender.Core.Characters.Contracts;
-using Befriender.Core.Characters.Models;
-using Befriender.Core.Configuration.Contracts;
+using Befriender.Core.Sources.Common;
 using Befriender.Core.Sources.Friends.Contracts;
 using Dalamud.Plugin.Services;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 
-public class FriendListSource : ICharacterSource, IDisposable {
+public class FriendListSource : AbstractPolledCharacterSource {
     private IFriendListScanner scanner;
-    private IFramework framework;
-    private IClientState clientState;
-    private IConfigurationService configService;
+    private IFriendListWindowController windowController;
 
-    private ulong lastStateHash = 0;
-    private ulong pendingHash = 0;
-    private DateTime dataStabilizedTime = DateTime.MaxValue;
-    private DateTime timeoutTime = DateTime.MaxValue;
+    private bool isTemporaryWindowOpen;
+    private DateTime autoCloseDeadlineUtc = DateTime.MaxValue;
 
-    private List<Character> currentState = new();
-    private bool isManualRefreshPending = false;
+    internal TimeSpan ManualOpenDuration = TimeSpan.FromSeconds(3.5);
 
-    public Guid SourceId { get; } = Guid.Parse("51000000-0000-0000-0000-000000000001");
-    public string Name => "FriendList";
-    public int Priority => 10;
+    public override Guid SourceId { get; } = Guid.Parse("51000000-0000-0000-0000-000000000001");
+    public override string Name => "FriendList";
+    public override int Priority => 10;
 
-    public bool IsSyncing => this.isManualRefreshPending || this.dataStabilizedTime != DateTime.MaxValue;
+    protected override TimeSpan RefreshTimeout => TimeSpan.FromSeconds(5);
 
-    public event Action? DataUpdated;
+    public override bool IsSyncing => base.IsSyncing || this.isTemporaryWindowOpen;
 
-    public FriendListSource(IFriendListScanner scanner, IFramework framework, IClientState clientState, IConfigurationService configService) {
+    public FriendListSource(
+        IFriendListScanner scanner,
+        IFriendListWindowController windowController,
+        IFramework framework,
+        IClientState clientState)
+        : base(scanner, framework, clientState) {
+
         this.scanner = scanner;
-        this.framework = framework;
-        this.clientState = clientState;
-        this.configService = configService;
-
-        this.framework.Update += this.OnFrameworkUpdate;
-        this.clientState.Logout += this.OnLogout;
+        this.windowController = windowController;
+        this.windowController.ManualToggleTriggered += this.OnManualToggleTriggered;
     }
 
-    private void OnLogout(int type, int code) {
-        this.currentState.Clear();
-        this.lastStateHash = 0;
-        this.pendingHash = 0;
-        this.dataStabilizedTime = DateTime.MaxValue;
-        this.timeoutTime = DateTime.MaxValue;
-        this.isManualRefreshPending = false;
+    private void OnManualToggleTriggered() {
+        this.isTemporaryWindowOpen = false;
+        this.autoCloseDeadlineUtc = DateTime.MaxValue;
     }
 
-    public IEnumerable<Character> GetCurrentState() {
-        return this.currentState.ToList();
+    protected override void OnLogout(int type, int code) {
+        base.OnLogout(type, code);
+        this.isTemporaryWindowOpen = false;
+        this.autoCloseDeadlineUtc = DateTime.MaxValue;
     }
 
-    public void RequestRefresh(bool isUserInitiated) {
-        this.isManualRefreshPending = true;
-        this.timeoutTime = DateTime.Now.AddSeconds(5);
+    protected override void DispatchRefreshRequest(bool isUserInitiated) {
+        if (!isUserInitiated) {
+            // Only call RequestServerUpdate if the proxy is completely empty; otherwise read memory passively to preserve cross-world statuses
+            if (this.currentState.Count == 0 && this.scanner.GetEntryCount() == 0) this.scanner.RequestServerUpdate();
+            else this.ScheduleImmediatePassiveScan();
+            return;
+        }
 
-        // We now rely entirely on the silent memory proxy request for both automated and user-initiated refreshes
-        this.scanner.RequestServerUpdate();
-
-        this.DataUpdated?.Invoke();
+        if (this.windowController.OpenFriendList()) {
+            this.isTemporaryWindowOpen = true;
+            this.autoCloseDeadlineUtc = DateTime.UtcNow.Add(this.ManualOpenDuration);
+        }
+        else this.ScheduleImmediatePassiveScan();
     }
 
-    private void OnFrameworkUpdate(IFramework fw) {
-        var now = DateTime.Now;
-        ulong currentHash = this.scanner.GetStateHash();
+    protected override void OnTick() {
+        if (!this.isTemporaryWindowOpen) return;
+        if (DateTime.UtcNow < this.autoCloseDeadlineUtc) return;
 
-        if (currentHash != this.lastStateHash) {
-            if (currentHash != this.pendingHash) {
-                this.pendingHash = currentHash;
-                this.dataStabilizedTime = now.AddSeconds(1);
-            }
-        }
-        else if (this.pendingHash != this.lastStateHash) {
-            this.pendingHash = this.lastStateHash;
-            this.dataStabilizedTime = DateTime.MaxValue;
-        }
+        this.isTemporaryWindowOpen = false;
+        this.autoCloseDeadlineUtc = DateTime.MaxValue;
 
-        if (this.dataStabilizedTime != DateTime.MaxValue && now >= this.dataStabilizedTime) {
-            this.lastStateHash = this.pendingHash;
-            this.dataStabilizedTime = DateTime.MaxValue;
-            this.timeoutTime = DateTime.MaxValue;
-            this.RefreshState();
-        }
-        else if (this.isManualRefreshPending && now >= this.timeoutTime) {
-            this.timeoutTime = DateTime.MaxValue;
-            this.RefreshState();
-        }
+        // Capture fresh proxy entries right before closing the native window
+        this.ForceImmediateRefresh();
+        this.windowController.CloseFriendList();
     }
 
-    private void RefreshState() {
-        this.isManualRefreshPending = false;
-        var scannedCharacters = this.scanner.ScanActiveFriends().ToList();
+    public override void Dispose() {
+        this.windowController.ManualToggleTriggered -= this.OnManualToggleTriggered;
 
-        if (scannedCharacters.Count == 0 && this.currentState.Count > 0) {
-            if (this.scanner.GetCurrentFriendCount() > 0) {
-                this.DataUpdated?.Invoke();
-                return;
-            }
+        if (this.isTemporaryWindowOpen) {
+            this.isTemporaryWindowOpen = false;
+            this.windowController.CloseFriendList();
         }
 
-        var newState = new Dictionary<ulong, Character>();
-
-        foreach (var c in this.currentState) {
-            if (c.ContentId > 0) newState[c.ContentId] = c;
-        }
-
-        foreach (var scanned in scannedCharacters) {
-            if (scanned.ContentId > 0) newState[scanned.ContentId] = scanned;
-        }
-
-        this.currentState = newState.Values.ToList();
-        this.DataUpdated?.Invoke();
-    }
-
-    public void Dispose() {
-        this.framework.Update -= this.OnFrameworkUpdate;
-        this.clientState.Logout -= this.OnLogout;
+        base.Dispose();
     }
 }

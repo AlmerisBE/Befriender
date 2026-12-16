@@ -1,90 +1,33 @@
 ﻿namespace Befriender.Core.Sources.FreeCompany.Scanners;
 
-using Befriender.Core.Characters.Models;
+using Befriender.Core.GameData.Contracts;
+using Befriender.Core.Sources.Common.Scanners;
 using Befriender.Core.Sources.FreeCompany.Contracts;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Info;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
-public unsafe class MemoryFreeCompanyScanner : IFreeCompanyScanner {
+public unsafe class MemoryFreeCompanyScanner : AbstractInfoProxyScanner, IFreeCompanyScanner {
     private const uint FreeCompanyMainCommandId = 27;
 
-    public IEnumerable<Character> ScanMembers() {
-        var members = new List<Character>();
-        var uiModule = UIModule.Instance();
-        if (uiModule == null) return members;
+    private IObjectTable objectTable;
+    private ICondition condition;
+    private ILocalPlayerContext localPlayerContext;
 
-        var infoModule = uiModule->GetInfoModule();
-        if (infoModule == null) return members;
+    protected override InfoProxyId ProxyId => InfoProxyId.FreeCompanyMember;
+    protected override uint MaxValidEntries => 1000;
 
-        var fcProxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(InfoProxyId.FreeCompanyMember);
-        if (fcProxy == null) return members;
-
-        var count = fcProxy->InfoProxyPageInterface.InfoProxyInterface.GetEntryCount();
-        if (count > 1000) return members;
-
-        for (uint i = 0; i < count; i++) {
-            var entry = fcProxy->GetEntry(i);
-            var parsed = this.ParseEntry(entry);
-            if (parsed != null) members.Add(parsed);
-        }
-
-        return members;
+    public MemoryFreeCompanyScanner(IObjectTable objectTable, ICondition condition, ILocalPlayerContext localPlayerContext) {
+        this.objectTable = objectTable;
+        this.condition = condition;
+        this.localPlayerContext = localPlayerContext;
     }
 
-    public Character? ParseEntry(InfoProxyCommonList.CharacterData* entry) {
-        if (entry == null) return null;
+    public override void RequestServerUpdate() {
+        // Free Company proxies are inactive while visiting another World or Data Center
+        if (this.localPlayerContext.IsVisitingAnotherWorld()) return;
 
-        string name = string.Empty;
-        var nameSpan = entry->Name;
-
-        if (!nameSpan.IsEmpty) {
-            int nullIndex = nameSpan.IndexOf((byte)0);
-            if (nullIndex >= 0) nameSpan = nameSpan[..nullIndex];
-            name = Encoding.UTF8.GetString(nameSpan);
-        }
-
-        string fcTag = string.Empty;
-        var fcTagSpan = entry->FCTag;
-
-        if (!fcTagSpan.IsEmpty) {
-            int nullIndex = fcTagSpan.IndexOf((byte)0);
-            if (nullIndex >= 0) fcTagSpan = fcTagSpan[..nullIndex];
-            fcTag = Encoding.UTF8.GetString(fcTagSpan);
-        }
-
-        return new Character {
-            ContentId = entry->ContentId,
-            Name = name,
-            HomeWorldId = entry->HomeWorld,
-            CurrentWorldId = entry->CurrentWorld,
-            JobId = entry->Job,
-            LocationId = entry->Location,
-            IsOnline = entry->State != 0,
-            OnlineStateMask = (ulong)entry->State,
-            FcTag = fcTag
-        };
-    }
-
-    public int GetEntryCount() {
-        var uiModule = UIModule.Instance();
-        if (uiModule == null) return 0;
-
-        var infoModule = uiModule->GetInfoModule();
-        if (infoModule == null) return 0;
-
-        var fcProxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(InfoProxyId.FreeCompanyMember);
-        if (fcProxy == null) return 0;
-
-        var count = fcProxy->InfoProxyPageInterface.InfoProxyInterface.GetEntryCount();
-        if (count > 1000) return 0;
-
-        return (int)count;
-    }
-
-    public void RequestServerUpdate() {
         var uiModule = UIModule.Instance();
         if (uiModule == null) return;
 
@@ -94,40 +37,17 @@ public unsafe class MemoryFreeCompanyScanner : IFreeCompanyScanner {
         var fcProfileProxy = infoModule->GetInfoProxyById(InfoProxyId.FreeCompany);
         if (fcProfileProxy != null) fcProfileProxy->RequestData();
 
-        var fcMemberProxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(InfoProxyId.FreeCompanyMember);
-        if (fcMemberProxy != null) fcMemberProxy->RequestData();
+        base.RequestServerUpdate();
     }
 
-    public void OpenAndCloseNativeList() {
-        var uiModule = UIModule.Instance();
-        if (uiModule == null) return;
+    public bool CanToggleNativeList() {
+        if (this.localPlayerContext.IsVisitingAnotherWorld()) return false;
+        if (this.condition[ConditionFlag.BetweenAreas] || this.condition[ConditionFlag.BetweenAreas51]) return false;
+        if (this.condition[ConditionFlag.BoundByDuty] || this.condition[ConditionFlag.BoundByDuty56]) return false;
+        if (this.condition[ConditionFlag.OccupiedInCutSceneEvent] || this.condition[ConditionFlag.WatchingCutscene]) return false;
 
-        // Double execution in the same frame to trigger the data request instantly
-        uiModule->ExecuteMainCommand(FreeCompanyMainCommandId);
-        uiModule->ExecuteMainCommand(FreeCompanyMainCommandId);
-    }
-
-    public ulong GetStateHash() {
-        var uiModule = UIModule.Instance();
-        if (uiModule == null) return 0;
-
-        var infoModule = uiModule->GetInfoModule();
-        if (infoModule == null) return 0;
-
-        var fcProxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(InfoProxyId.FreeCompanyMember);
-        if (fcProxy == null) return 0;
-
-        var count = fcProxy->InfoProxyPageInterface.InfoProxyInterface.GetEntryCount();
-        if (count > 1000) return 0;
-
-        ulong hash = count;
-
-        for (uint i = 0; i < count; i++) {
-            var entry = fcProxy->GetEntry(i);
-            if (entry != null) hash = unchecked(hash * 314159 + (ulong)entry->State);
-        }
-
-        return hash;
+        var localPlayer = this.objectTable.LocalPlayer;
+        return localPlayer != null && localPlayer.CompanyTag != null && !string.IsNullOrEmpty(localPlayer.CompanyTag.TextValue);
     }
 
     public void ToggleNativeList() {

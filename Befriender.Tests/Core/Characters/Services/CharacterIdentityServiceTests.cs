@@ -1,41 +1,38 @@
 ﻿namespace Befriender.Tests.Core.Characters.Services;
 
-using Dalamud.Game.ClientState.Objects.SubKinds;
-using Dalamud.Game.Text.SeStringHandling;
+using Befriender.Core.Characters.Services;
 using Dalamud.Plugin.Services;
-using global::Befriender.Core.Characters.Services;
 using NSubstitute;
 using Xunit;
 
 public class CharacterIdentityServiceTests {
-    [Fact]
-    public void GetCurrentCharacterId_ReturnsEmpty_WhenNotLoggedIn() {
-        var mockClientState = Substitute.For<IClientState>();
-        var mockObjectTable = Substitute.For<IObjectTable>();
+    private IClientState mockClientState;
+    private IPlayerState mockPlayerState;
 
-        mockClientState.IsLoggedIn.Returns(false);
-
-        var service = new CharacterIdentityService(mockClientState, mockObjectTable);
-
-        Assert.Equal(string.Empty, service.GetCurrentCharacterId());
+    public CharacterIdentityServiceTests() {
+        this.mockClientState = Substitute.For<IClientState>();
+        this.mockPlayerState = Substitute.For<IPlayerState>();
     }
 
     [Fact]
-    public void GetCurrentCharacterId_ReturnsFormattedString_WhenLoggedInAndPlayerExists() {
-        var mockClientState = Substitute.For<IClientState>();
-        var mockObjectTable = Substitute.For<IObjectTable>();
-        var mockPlayer = Substitute.For<IPlayerCharacter>();
+    public void GetCurrentCharacterId_ReturnsContentIdString_WhenLoggedInAndLoaded() {
+        this.mockClientState.IsLoggedIn.Returns(true);
+        this.mockPlayerState.IsLoaded.Returns(true);
+        this.mockPlayerState.ContentId.Returns(18014398509481984UL);
 
-        mockClientState.IsLoggedIn.Returns(true);
-        mockPlayer.Name.Returns((SeString)"Ysaline Sylv'anir");
+        var service = new CharacterIdentityService(this.mockClientState, this.mockPlayerState);
 
-        // Lumina structures are read-only. NSubstitute will safely return default(World) where RowId = 0.
-        // We adapt our test to expect 0 as the HomeWorldId.
-        mockObjectTable.LocalPlayer.Returns(mockPlayer);
+        Assert.Equal("18014398509481984", service.GetCurrentCharacterId());
+    }
 
-        var service = new CharacterIdentityService(mockClientState, mockObjectTable);
+    [Fact]
+    public void GetCurrentCharacterId_ReturnsEmpty_WhenNotLoggedInOrNotLoaded() {
+        this.mockClientState.IsLoggedIn.Returns(false);
+        this.mockPlayerState.IsLoaded.Returns(true);
+        this.mockPlayerState.ContentId.Returns(18014398509481984UL);
 
-        var result = service.GetCurrentCharacterId();
-        Assert.Equal("Ysaline Sylv'anir_0", result);
+        var service = new CharacterIdentityService(this.mockClientState, this.mockPlayerState);
+
+        Assert.Equal(string.Empty, service.GetCurrentCharacterId());
     }
 }

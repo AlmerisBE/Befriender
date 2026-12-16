@@ -157,7 +157,6 @@
   "Tooltip_Archived": "Archivé",
   "Tooltip_MissingDeleted": "Introuvable / Supprimé",
   "Tooltip_Nearby": "À proximité",
-  "Tooltip_OpenNativeList": "Ouvrir la liste d'amis native (Vanilla)",
   "Tooltip_ProximityFormat": "{0}y • {1}",
   "Tooltip_QuickActions": "Actions rapides",
   "Tooltip_ToggleFilters": "Afficher / Masquer les filtres",
@@ -177,5 +176,12 @@
   "Column_FreeCompany": "Compagnie libre",
   "Column_ClientLanguages": "Langues du client",
   "Column_GrandCompany": "Grande compagnie",
-  "Column_DateAdded": "Date d'ajout"
+  "Column_DateAdded": "Date d'ajout",
+  "Section_WorldHistory": "Historique des mondes d'origine",
+  "Tooltip_OpenNativeList": "Ouvrir la liste d'amis native (Vanilla)\nRequise par FFXIV pour actualiser les contacts situés sur d'autres Mondes.",
+  "Tooltip_CloseNativeList": "Fermer la liste d'amis native (Vanilla)",
+  "Tooltip_ManualRefresh": "Actualiser manuellement\nOuvre la liste d'amis native pendant quelques secondes afin de mettre à jour les contacts situés sur d'autres Mondes.",
+  "Tooltip_CrossWorldSyncHelp": "Contacts sur d'autres Mondes :\nFFXIV n'actualise pas automatiquement en arrière-plan le statut des amis situés hors de votre Monde actuel.\nPour les mettre à jour, cliquez sur le bouton d'actualisation manuelle (en haut à droite de la barre de titre) ou ouvrez brièvement la liste d'amis native via le bouton ci-contre.",
+  "About_CrossWorldHeader": "Actualisation des contacts inter-mondes :",
+  "About_CrossWorldDescription": "En raison d'une limitation du client FFXIV, le statut des amis situés sur un autre Monde ou Centre de données n'est récupéré qu'à l'ouverture de la liste d'amis native. Utilisez le bouton « Actualiser manuellement » dans la barre de titre (qui ouvre normalement la liste native puis la referme après quelques secondes) ou le bouton de la barre d'état en bas à gauche."
 }

@@ -96,12 +96,8 @@ public abstract class AbstractListTab : ITab, IDisposable {
             this.groupByGroups = state.GroupByGroups;
             this.isFiltersExpanded = state.IsFiltersExpanded;
 
-            if (state.ActiveColumns != null && state.ActiveColumns.Count > 0) {
-                this.activeColumns = state.ActiveColumns.Distinct().ToList();
-            }
-            else {
-                this.activeColumns = new List<ColumnType> { ColumnType.Status, ColumnType.Name, ColumnType.Job, ColumnType.Location };
-            }
+            if (state.ActiveColumns != null && state.ActiveColumns.Count > 0) this.activeColumns = state.ActiveColumns.Distinct().ToList();
+            else this.activeColumns = new List<ColumnType> { ColumnType.Status, ColumnType.Name, ColumnType.Job, ColumnType.Location };
         }
 
         this.registry.RegistryUpdated += this.OnRegistryUpdated;
@@ -110,9 +106,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
     private void OnRegistryUpdated() {
         this.requiresListRebuild = true;
-        if (this.selectedCharacter != null && this.registry.GetCharacterById(this.selectedCharacter.Id) == null) {
-            this.selectedCharacter = null;
-        }
+        if (this.selectedCharacter != null && this.registry.GetCharacterById(this.selectedCharacter.Id) == null) this.selectedCharacter = null;
     }
 
     private void OnConfigSaved() {
@@ -134,11 +128,8 @@ public abstract class AbstractListTab : ITab, IDisposable {
         else if (this.statusFilter == 2) baseList = baseList.Where(m => !m.IsOnline);
         else if (this.statusFilter == 3) baseList = baseList.Where(m => !m.IsActivelyTracked);
 
-        if (this.showNearbyOnly) baseList = baseList.Where(m => this.proximityService.IsFriendNearby(m.ContentId));
-
-        if (!string.IsNullOrWhiteSpace(this.searchQuery)) {
-            baseList = this.searchService.FilterCharacters(baseList, this.searchQuery);
-        }
+        if (this.showNearbyOnly) baseList = baseList.Where(m => this.proximityService.IsCharacterNearby(m.Id));
+        if (!string.IsNullOrWhiteSpace(this.searchQuery)) baseList = this.searchService.FilterCharacters(baseList, this.searchQuery);
 
         this.cachedCharacterList = this.SortCharacterList(baseList).ToList();
     }
@@ -152,7 +143,6 @@ public abstract class AbstractListTab : ITab, IDisposable {
         var oldColumns = this.activeColumns.ToList();
 
         bool listNeedsRefresh = this.toolbarComponent.Draw(ref this.statusFilter, ref this.showNearbyOnly, ref this.groupByGroups, ref this.searchQuery, ref this.isFiltersExpanded, this.ShowStatusFilter, this.activeColumns);
-
         bool columnsChanged = !oldColumns.SequenceEqual(this.activeColumns);
 
         if (oldStatus != this.statusFilter || oldNearby != this.showNearbyOnly || oldGroup != this.groupByGroups || oldExpanded != this.isFiltersExpanded || columnsChanged) {
@@ -183,9 +173,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
         float tableWidth = this.selectedCharacter != null ? ImGui.GetContentRegionAvail().X - PanelWidth - ImGui.GetStyle().ItemSpacing.X : 0f;
 
         if (ImGui.BeginChild($"{this.InternalName}_Container", new Vector2(tableWidth, -footerHeight))) {
-            if (this.cachedCharacterList.Count == 0) {
-                ImGui.TextDisabled(this.loc.Translate(this.EmptyListMessageKey));
-            }
+            if (this.cachedCharacterList.Count == 0) ImGui.TextDisabled(this.loc.Translate(this.EmptyListMessageKey));
             else {
                 float textOffsetY = Math.Max(0, (24.0f - ImGui.GetTextLineHeight()) * 0.5f);
 
@@ -208,9 +196,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
                         }
                     }
                 }
-                else {
-                    this.DrawCharacterTable($"{this.InternalName}_Table", this.cachedCharacterList, palette, textOffsetY, true);
-                }
+                else this.DrawCharacterTable($"{this.InternalName}_Table", this.cachedCharacterList, palette, textOffsetY, true);
             }
         }
         ImGui.EndChild();
@@ -230,12 +216,8 @@ public abstract class AbstractListTab : ITab, IDisposable {
                 var colFlags = ImGuiTableColumnFlags.None;
                 float width = 0f;
 
-                if (col == ColumnType.Status || col == ColumnType.Job || col == ColumnType.Level || col == ColumnType.GrandCompany) {
-                    colFlags |= ImGuiTableColumnFlags.WidthFixed;
-                }
-                if (col == ColumnType.Status) {
-                    colFlags |= ImGuiTableColumnFlags.DefaultSort;
-                }
+                if (col == ColumnType.Status || col == ColumnType.Job || col == ColumnType.Level || col == ColumnType.GrandCompany) colFlags |= ImGuiTableColumnFlags.WidthFixed;
+                if (col == ColumnType.Status) colFlags |= ImGuiTableColumnFlags.DefaultSort;
 
                 ImGui.TableSetupColumn(this.loc.Translate($"Column_{col}"), colFlags, width, (uint)col);
             }
@@ -266,9 +248,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
                 };
             }
 
-            foreach (var character in sortedCharacters) {
-                this.DrawCharacterRow(character, palette, textOffsetY);
-            }
+            foreach (var character in sortedCharacters) this.DrawCharacterRow(character, palette, textOffsetY);
 
             ImGui.EndTable();
         }
@@ -279,7 +259,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
         bool isAvailable = this.gameDataService.IsFriendAvailable(character.OnlineStateMask);
         bool isDeleted = string.IsNullOrEmpty(character.Name);
-        bool isNearby = this.proximityService.IsFriendNearby(character.ContentId);
+        bool isNearby = this.proximityService.IsCharacterNearby(character.Id);
 
         Vector4 rowColor = palette.TextOnline;
         if (isDeleted || (!character.IsActivelyTracked && !isNearby)) rowColor = palette.TextArchived;
@@ -342,7 +322,8 @@ public abstract class AbstractListTab : ITab, IDisposable {
         var cursorStart = ImGui.GetCursorPos();
         bool isSelected = this.selectedCharacter == character;
 
-        if (ImGui.Selectable($"##row_{character.ContentId}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, 24))) {
+        // Use immutable Guid Id instead of ContentId to prevent widget ID collisions on manual contacts
+        if (ImGui.Selectable($"##row_{character.Id}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, 24))) {
             this.selectedCharacter = isSelected ? null : character;
         }
         ImGui.SetCursorPos(cursorStart);
@@ -350,7 +331,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
         this.DrawContextMenu(character);
 
         if (isDeleted || (!character.IsActivelyTracked && !isNearby)) {
-            ImGui.PushFont(Dalamud.Interface.UiBuilder.IconFont);
+            ImGui.PushFont(UiBuilder.IconFont);
             var iconStr = isDeleted ? ((char)FontAwesomeIcon.Ghost).ToString() : ((char)FontAwesomeIcon.QuestionCircle).ToString();
             float textWidth = ImGui.CalcTextSize(iconStr).X;
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (statusColWidth - textWidth) * 0.5f));
@@ -382,7 +363,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
     }
 
     private void DrawContextMenu(Character character) {
-        if (ImGui.BeginPopupContextItem($"ContextMenu_{character.ContentId}")) {
+        if (ImGui.BeginPopupContextItem($"ContextMenu_{character.Id}")) {
             var actions = this.actionService.GetAvailableActions(character);
             if (actions.Count == 0) ImGui.MenuItem(this.loc.Translate("Action_NoneAvailable"), false);
 
@@ -415,9 +396,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
             if (ImGui.BeginMenu(this.loc.Translate("Action_AssignTag"))) {
                 var tags = this.tagRepository.GetTags();
-                if (tags.Count == 0) {
-                    ImGui.MenuItem(this.loc.Translate("Tag_NoTagsCreated"), "", false, false);
-                }
+                if (tags.Count == 0) ImGui.MenuItem(this.loc.Translate("Tag_NoTagsCreated"), "", false, false);
                 else {
                     foreach (var tag in tags) {
                         bool hasTag = character.Tags.Contains(tag.Id);
@@ -438,7 +417,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + textOffsetY);
 
         if (isNearby) {
-            ImGui.PushFont(Dalamud.Interface.UiBuilder.IconFont);
+            ImGui.PushFont(UiBuilder.IconFont);
             ImGui.TextColored(palette.StatusFallbackOnline, ((char)FontAwesomeIcon.StreetView).ToString());
             ImGui.PopFont();
 
@@ -456,9 +435,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
                     string directionStr = this.loc.Translate(spatialRelation.Value.CardinalDirectionKey);
                     string formatStr = this.loc.Translate("Tooltip_ProximityFormat");
 
-                    if (string.IsNullOrEmpty(formatStr) || formatStr == "Tooltip_ProximityFormat") {
-                        formatStr = "{0}y • {1}";
-                    }
+                    if (string.IsNullOrEmpty(formatStr) || formatStr == "Tooltip_ProximityFormat") formatStr = "{0}y • {1}";
 
                     string spatialInfo = string.Format(formatStr, spatialRelation.Value.Distance.ToString("F1"), directionStr);
                     tooltip += $"\n{spatialInfo}";
@@ -466,9 +443,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
                 ImGui.SetTooltip(tooltip);
             }
 
-            if (ImGui.IsItemClicked()) {
-                this.gameGui.OpenMapWithMapLink(payload);
-            }
+            if (ImGui.IsItemClicked()) this.gameGui.OpenMapWithMapLink(payload);
             ImGui.SameLine();
         }
 
@@ -476,7 +451,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
         if (character.IsTrackedForNotifications) {
             ImGui.SameLine();
-            ImGui.PushFont(Dalamud.Interface.UiBuilder.IconFont);
+            ImGui.PushFont(UiBuilder.IconFont);
             ImGui.TextColored(palette.IconDefaultTint, ((char)FontAwesomeIcon.Bell).ToString());
             ImGui.PopFont();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.loc.Translate("Tooltip_Tracked"));
@@ -484,7 +459,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
         if (!string.IsNullOrWhiteSpace(character.Notes)) {
             ImGui.SameLine();
-            ImGui.PushFont(Dalamud.Interface.UiBuilder.IconFont);
+            ImGui.PushFont(UiBuilder.IconFont);
             ImGui.TextDisabled(((char)FontAwesomeIcon.StickyNote).ToString());
             ImGui.PopFont();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(character.Notes);
@@ -518,9 +493,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
                 ImGui.Text(jobAbbr);
             }
         }
-        else {
-            ImGui.Text(string.Empty);
-        }
+        else ImGui.Text(string.Empty);
     }
 
     private void DrawGrandCompanyCell(Character character, ThemePalette palette, float textOffsetY) {
@@ -538,9 +511,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
                     ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (colWidth - 24.0f) * 0.5f));
                     ImGui.Image(gcIconWrap.Handle, new Vector2(24, 24), Vector2.Zero, Vector2.One, character.IsOnline ? palette.IconDefaultTint : palette.IconDimmedTint);
 
-                    if (ImGui.IsItemHovered()) {
-                        ImGui.SetTooltip(this.gameDataService.GetGrandCompanyName(character.GrandCompany));
-                    }
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.gameDataService.GetGrandCompanyName(character.GrandCompany));
                     iconDrawn = true;
                 }
             }
@@ -550,9 +521,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
                 ImGui.Text(this.gameDataService.GetGrandCompanyName(character.GrandCompany));
             }
         }
-        else {
-            ImGui.Text(string.Empty);
-        }
+        else ImGui.Text(string.Empty);
     }
 
     public virtual void Dispose() {

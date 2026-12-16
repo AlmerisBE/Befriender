@@ -1,11 +1,5 @@
 ﻿namespace Befriender.Core.Sources.Friends.Contracts;
 
-using Befriender.Core.Characters.Models;
-using System.Collections.Generic;
+using Befriender.Core.Sources.Common.Contracts;
 
-public interface IFriendListScanner {
-    IEnumerable<Character> ScanActiveFriends();
-    int GetCurrentFriendCount();
-    ulong GetStateHash();
-    void RequestServerUpdate();
-}
+public interface IFriendListScanner : IInfoProxyScanner { }

@@ -25,7 +25,6 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
     private HashSet<nint> activeNodesThisFrame = new();
     private List<nint> staleKeysToRemove = new();
 
-    // Cache to prevent memory allocation and LINQ queries on every draw frame
     private HashSet<string> cachedMarkedCharacters = new(StringComparer.OrdinalIgnoreCase);
 
     public VanillaFriendListModifierService(IAddonLifecycle addonLifecycle, ICharacterRegistry registry, IPluginLog pluginLog) {
@@ -41,7 +40,7 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
 
     private void UpdateMarkedCharactersCache() {
         this.cachedMarkedCharacters = this.registry.GetAllCharacters()
-            .Where(c => c.IsMarkedForRemoval)
+            .Where(c => c.IsMarkedForRemoval && !string.IsNullOrEmpty(c.Name))
             .Select(c => c.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
@@ -56,7 +55,7 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
                 return;
             }
 
-            this.TraverseAndColor(&addon->UldManager, this.cachedMarkedCharacters);
+            if (this.cachedMarkedCharacters.Count > 0) this.TraverseAndColor(&addon->UldManager, this.cachedMarkedCharacters);
             this.CleanupStaleNodes();
         }
         catch (Exception ex) {
@@ -73,40 +72,36 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
 
             if (node->Type == NodeType.Text) {
                 var textNode = (AtkTextNode*)node;
-
-                // Explicit cast to interface correctly with the new CStringPointer struct in Dawntrail
                 byte* stringPtr = (byte*)textNode->NodeText.StringPtr;
 
                 if (stringPtr != null) {
                     var text = MemoryHelper.ReadSeStringNullTerminated((nint)stringPtr).TextValue.Trim();
 
-                    if (!string.IsNullOrEmpty(text)) {
+                    if (!string.IsNullOrEmpty(text) && markedNames.Contains(text)) {
                         var nodePtr = (nint)textNode;
 
-                        if (markedNames.Contains(text)) {
-                            if (!this.originalNodeStates.TryGetValue(nodePtr, out var state) || state.Text != text) {
-                                this.originalNodeStates[nodePtr] = new NodeState {
-                                    Text = text,
-                                    Color = textNode->TextColor
-                                };
-                            }
-
-                            textNode->TextColor = new ByteColor { A = 255, R = 255, G = 75, B = 75 };
-                            this.activeNodesThisFrame.Add(nodePtr);
+                        if (!this.originalNodeStates.TryGetValue(nodePtr, out var state) || state.Text != text) {
+                            this.originalNodeStates[nodePtr] = new NodeState {
+                                Text = text,
+                                Color = textNode->TextColor
+                            };
                         }
+
+                        textNode->TextColor = new ByteColor { A = 255, R = 255, G = 75, B = 75 };
+                        this.activeNodesThisFrame.Add(nodePtr);
                     }
                 }
             }
             else if ((ushort)node->Type >= 1000) {
                 var compNode = (AtkComponentNode*)node;
-                if (compNode->Component != null) {
-                    this.TraverseAndColor(&compNode->Component->UldManager, markedNames);
-                }
+                if (compNode->Component != null) this.TraverseAndColor(&compNode->Component->UldManager, markedNames);
             }
         }
     }
 
     private void CleanupStaleNodes() {
+        if (this.originalNodeStates.Count == 0) return;
+
         this.staleKeysToRemove.Clear();
 
         foreach (var kvp in this.originalNodeStates) {
@@ -114,24 +109,18 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
                 var nodePtr = kvp.Key;
                 var state = kvp.Value;
                 var textNode = (AtkTextNode*)nodePtr;
-
                 byte* stringPtr = (byte*)textNode->NodeText.StringPtr;
 
                 if (stringPtr != null) {
                     var text = MemoryHelper.ReadSeStringNullTerminated((nint)stringPtr).TextValue.Trim();
-
-                    if (string.Equals(text, state.Text, StringComparison.OrdinalIgnoreCase)) {
-                        textNode->TextColor = state.Color;
-                    }
+                    if (string.Equals(text, state.Text, StringComparison.OrdinalIgnoreCase)) textNode->TextColor = state.Color;
                 }
 
                 this.staleKeysToRemove.Add(nodePtr);
             }
         }
 
-        foreach (var key in this.staleKeysToRemove) {
-            this.originalNodeStates.Remove(key);
-        }
+        foreach (var key in this.staleKeysToRemove) this.originalNodeStates.Remove(key);
     }
 
     public void Dispose() {

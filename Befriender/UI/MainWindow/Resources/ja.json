@@ -157,7 +157,6 @@
   "Tooltip_Archived": "アーカイブ",
   "Tooltip_MissingDeleted": "行方不明 / 削除",
   "Tooltip_Nearby": "近くにいる",
-  "Tooltip_OpenNativeList": "公式フレンドリストを開く（バニラ）",
   "Tooltip_ProximityFormat": "{0}y • {1}",
   "Tooltip_QuickActions": "クイックアクション",
   "Tooltip_ToggleFilters": "フィルターの切り替え",
@@ -177,5 +176,12 @@
   "Column_FreeCompany": "フリーカンパニー",
   "Column_ClientLanguages": "クライアント言語",
   "Column_GrandCompany": "グランドカンパニー",
-  "Column_DateAdded": "追加日"
+  "Column_DateAdded": "追加日",
+  "Section_WorldHistory": "ホームワールド履歴",
+  "Tooltip_OpenNativeList": "公式フレンドリストを開く（バニラ）\n他ワールドにいる連絡先の状態を更新するには公式リストの表示が必要です。",
+  "Tooltip_CloseNativeList": "公式フレンドリストを閉じる（バニラ）",
+  "Tooltip_ManualRefresh": "手動更新\n他ワールドにいる連絡先を更新するため、公式フレンドリストを数秒間開いてから自動的に閉じます。",
+  "Tooltip_CrossWorldSyncHelp": "他ワールドの連絡先について：\nFFXIVの仕様上、現在のワールド外にいるフレンドの状態はバックグラウンドで自動更新されません。\n最新の状態に更新するには、タイトルバー右上の「手動更新」ボタンをクリックするか、隣のボタンから公式フレンドリストを一度開いてください。",
+  "About_CrossWorldHeader": "クロスワールドの連絡先の更新について：",
+  "About_CrossWorldDescription": "FFXIVクライアントの制限により、別ワールドや別データセンターにいるフレンドの状態は公式フレンドリストを開いた時にのみ取得されます。タイトルバーの「手動更新」ボタン（公式リストを通常通り開き、数秒後に自動で閉じます）か、左下ステータスバーのボタンをご利用ください。"
 }

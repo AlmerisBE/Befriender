@@ -5,33 +5,23 @@ using Dalamud.Plugin.Services;
 
 public class CharacterIdentityService : ICharacterIdentityService {
     private IClientState clientState;
-    private IObjectTable objectTable;
+    private IPlayerState playerState;
 
-    public CharacterIdentityService(IClientState clientState, IObjectTable objectTable) {
+    public CharacterIdentityService(IClientState clientState, IPlayerState playerState) {
         this.clientState = clientState;
-        this.objectTable = objectTable;
+        this.playerState = playerState;
     }
 
     public string GetCurrentCharacterId() {
-        try {
-            if (!this.clientState.IsLoggedIn) {
-                return string.Empty;
-            }
+        if (!this.clientState.IsLoggedIn || !this.playerState.IsLoaded || this.playerState.ContentId == 0) return string.Empty;
+        return this.playerState.ContentId.ToString();
+    }
 
-            var localPlayer = this.objectTable.LocalPlayer;
-            if (localPlayer == null) {
-                return string.Empty;
-            }
-
-            var name = localPlayer.Name.TextValue;
-            if (string.IsNullOrWhiteSpace(name)) {
-                return string.Empty;
-            }
-
-            return $"{name}_{localPlayer.HomeWorld.RowId}";
-        }
-        catch {
-            return string.Empty;
-        }
+    public string GetLegacyCharacterId() {
+        if (!this.clientState.IsLoggedIn || !this.playerState.IsLoaded) return string.Empty;
+        var name = this.playerState.CharacterName;
+        var homeWorldId = this.playerState.HomeWorld.RowId;
+        if (string.IsNullOrWhiteSpace(name) || homeWorldId == 0) return string.Empty;
+        return $"{name}_{homeWorldId}";
     }
 }

@@ -157,7 +157,6 @@
   "Tooltip_Archived": "Archived",
   "Tooltip_MissingDeleted": "Missing / Deleted",
   "Tooltip_Nearby": "Nearby",
-  "Tooltip_OpenNativeList": "Open Native Friend List (Vanilla)",
   "Tooltip_ProximityFormat": "{0}y • {1}",
   "Tooltip_QuickActions": "Quick Actions",
   "Tooltip_ToggleFilters": "Show / Hide filters",
@@ -177,5 +176,12 @@
   "Column_FreeCompany": "Free Company",
   "Column_ClientLanguages": "Client Languages",
   "Column_GrandCompany": "Grand Company",
-  "Column_DateAdded": "Date Added"
+  "Column_DateAdded": "Date Added",
+  "Section_WorldHistory": "Home World History",
+  "Tooltip_OpenNativeList": "Open Native Friend List (Vanilla)\nRequired by FFXIV to refresh contacts located on other Worlds.",
+  "Tooltip_CloseNativeList": "Close Native Friend List (Vanilla)",
+  "Tooltip_ManualRefresh": "Manual Refresh\nOpens the native Friend List for a few seconds to update contacts located on other Worlds.",
+  "Tooltip_CrossWorldSyncHelp": "Contacts on other Worlds:\nFFXIV does not automatically update the status of friends outside your current World in the background.\nTo refresh them, click the manual refresh button (top-right title bar) or briefly open the native Friend List using the button next to this icon.",
+  "About_CrossWorldHeader": "Updating Cross-World Contacts:",
+  "About_CrossWorldDescription": "Due to an FFXIV client limitation, the status of friends located on another World or Data Center is only fetched when the native Friend List is opened. Use the 'Manual Refresh' button in the title bar (which opens the native list normally and closes it after a few seconds) or the button in the bottom-left status bar."
 }

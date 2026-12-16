@@ -447,4 +447,71 @@ public class CharacterRegistryTests {
         character = registry.GetAllCharacters().First(c => c.ContentId == sharedContentId);
         Assert.Equal(validName, character.Name);
     }
+
+    [Fact]
+    public void ProcessSourceUpdate_ClearsStaleDutyLocation_WhenAuthoritativeSourceReportsCrossWorldZeroLocation() {
+        using var registry = new CharacterRegistry(
+            Substitute.For<ICharacterStorage>(),
+            new List<ICharacterSource>(),
+            Substitute.For<IMigrationService>(),
+            Substitute.For<ICharacterIdentityService>(),
+            Substitute.For<IClientState>(),
+            Substitute.For<IFramework>(),
+            Substitute.For<IPluginLog>(),
+            Substitute.For<ILocalPlayerContext>());
+
+        var friendSource = Substitute.For<ICharacterSource>();
+        friendSource.SourceId.Returns(Guid.NewGuid());
+        friendSource.Priority.Returns(10);
+
+        // Friend initially in a local duty (LocationId 1044 on World 80)
+        friendSource.GetCurrentState().Returns(new List<Character> {
+            new Character { ContentId = 777UL, Name = "Traveler", HomeWorldId = 80, CurrentWorldId = 80, LocationId = 1044, IsOnline = true }
+        });
+
+        registry.RegisterSource(friendSource);
+        friendSource.DataUpdated += Raise.Event<Action>();
+
+        // Friend leaves duty and travels to World 403 (cross-world proxy reports LocationId = 0)
+        friendSource.GetCurrentState().Returns(new List<Character> {
+            new Character { ContentId = 777UL, Name = "Traveler", HomeWorldId = 80, CurrentWorldId = 403, LocationId = 0, IsOnline = true }
+        });
+        friendSource.DataUpdated += Raise.Event<Action>();
+
+        var updated = registry.GetAllCharacters().Single();
+        Assert.Equal(403u, updated.CurrentWorldId);
+        Assert.Equal(0u, updated.LocationId);
+    }
+
+    [Fact]
+    public void ProcessSourceUpdate_PreservesOnlineStatus_WhenTrackedFriendIsPhysicallyNearbyOnVisitedDataCenter() {
+        using var registry = new CharacterRegistry(
+            Substitute.For<ICharacterStorage>(),
+            new List<ICharacterSource>(),
+            Substitute.For<IMigrationService>(),
+            Substitute.For<ICharacterIdentityService>(),
+            Substitute.For<IClientState>(),
+            Substitute.For<IFramework>(),
+            Substitute.For<IPluginLog>(),
+            Substitute.For<ILocalPlayerContext>());
+
+        var friendSource = Substitute.For<ICharacterSource>();
+        friendSource.SourceId.Returns(Guid.NewGuid());
+        friendSource.Priority.Returns(10);
+
+        friendSource.GetCurrentState().Returns(new List<Character> {
+            new Character { ContentId = 888UL, Name = "NA Travel Companion", HomeWorldId = 71, IsOnline = false }
+        });
+
+        registry.RegisterSource(friendSource);
+        friendSource.DataUpdated += Raise.Event<Action>();
+
+        var trackedFriend = registry.GetAllCharacters().Single();
+        registry.SetCharacterProximityState(trackedFriend.Id, true);
+
+        // Background source update reports offline, but live proximity keeps them online
+        friendSource.DataUpdated += Raise.Event<Action>();
+
+        Assert.True(registry.GetAllCharacters().Single().IsOnline);
+    }
 }

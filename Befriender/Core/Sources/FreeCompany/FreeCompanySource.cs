@@ -1,141 +1,96 @@
 ﻿namespace Befriender.Core.Sources.FreeCompany;
 
-using Befriender.Core.Characters.Contracts;
-using Befriender.Core.Characters.Models;
 using Befriender.Core.Configuration.Contracts;
+using Befriender.Core.Sources.Common;
 using Befriender.Core.Sources.FreeCompany.Contracts;
 using Dalamud.Plugin.Services;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 
-public class FreeCompanySource : ICharacterSource, IDisposable {
+public class FreeCompanySource : AbstractPolledCharacterSource {
     private IFreeCompanyScanner scanner;
-    private IFramework framework;
     private IObjectTable objectTable;
-    private IClientState clientState;
     private IConfigurationService configService;
 
-    private ulong lastStateHash = 0;
-    private ulong pendingHash = 0;
-    private DateTime dataStabilizedTime = DateTime.MaxValue;
-    private DateTime timeoutTime = DateTime.MaxValue;
+    private bool hasAttemptedAutoOpenThisSession;
+    private bool isWaitingToOpenNativeList;
+    private bool isNativeListOpen;
+    private int frameDelay;
 
-    private List<Character> currentState = new();
-    private bool isManualRefreshPending = false;
-    private bool hasAttemptedAutoOpenThisSession = false;
+    public override Guid SourceId { get; } = Guid.Parse("51000000-0000-0000-0000-000000000002");
+    public override string Name => "FreeCompany";
+    public override int Priority => 5;
 
-    public Guid SourceId { get; } = Guid.Parse("51000000-0000-0000-0000-000000000002");
-    public string Name => "FreeCompany";
-    public int Priority => 5;
+    public override bool IsSyncing => base.IsSyncing || this.isWaitingToOpenNativeList || this.isNativeListOpen;
 
-    public bool IsSyncing => this.isManualRefreshPending || this.dataStabilizedTime != DateTime.MaxValue;
+    public FreeCompanySource(
+        IFreeCompanyScanner scanner,
+        IFramework framework,
+        IObjectTable objectTable,
+        IClientState clientState,
+        IConfigurationService configService)
+        : base(scanner, framework, clientState) {
 
-    public event Action? DataUpdated;
-
-    public FreeCompanySource(IFreeCompanyScanner scanner, IFramework framework, IObjectTable objectTable, IClientState clientState, IConfigurationService configService) {
         this.scanner = scanner;
-        this.framework = framework;
         this.objectTable = objectTable;
-        this.clientState = clientState;
         this.configService = configService;
-
-        this.framework.Update += this.OnFrameworkUpdate;
-        this.clientState.Logout += this.OnLogout;
     }
 
-    private void OnLogout(int type, int code) {
-        this.currentState.Clear();
-        this.lastStateHash = 0;
-        this.pendingHash = 0;
-        this.dataStabilizedTime = DateTime.MaxValue;
-        this.timeoutTime = DateTime.MaxValue;
-        this.isManualRefreshPending = false;
+    protected override void OnLogout(int type, int code) {
+        base.OnLogout(type, code);
         this.hasAttemptedAutoOpenThisSession = false;
+        this.isWaitingToOpenNativeList = false;
+        this.isNativeListOpen = false;
+        this.frameDelay = 0;
     }
 
-    public IEnumerable<Character> GetCurrentState() {
-        return this.currentState.ToList();
-    }
-
-    public void RequestRefresh(bool isUserInitiated) {
-        this.isManualRefreshPending = true;
-        this.timeoutTime = DateTime.Now.AddSeconds(5);
-
+    protected override void DispatchRefreshRequest(bool isUserInitiated) {
         var config = this.configService.GetConfig();
-        bool shouldOpenNativeUI = false;
+        bool shouldOpenNativeUi = isUserInitiated;
 
-        if (isUserInitiated) {
-            shouldOpenNativeUI = true;
-        }
-        else if (!this.hasAttemptedAutoOpenThisSession && config.AutoSyncFreeCompanyOnLogin) {
+        if (!shouldOpenNativeUi && !this.hasAttemptedAutoOpenThisSession && config.AutoSyncFreeCompanyOnLogin) {
             this.hasAttemptedAutoOpenThisSession = true;
-            shouldOpenNativeUI = true;
+            shouldOpenNativeUi = true;
         }
 
-        if (shouldOpenNativeUI) this.scanner.OpenAndCloseNativeList();
-        else this.scanner.RequestServerUpdate();
-
-        this.DataUpdated?.Invoke();
-    }
-
-    private void OnFrameworkUpdate(IFramework fw) {
-        var now = DateTime.Now;
-        ulong currentHash = this.scanner.GetStateHash();
-
-        if (currentHash != this.lastStateHash) {
-            if (currentHash != this.pendingHash) {
-                this.pendingHash = currentHash;
-                this.dataStabilizedTime = now.AddSeconds(1);
-            }
+        if (shouldOpenNativeUi && this.scanner.CanToggleNativeList()) {
+            // Stagger execution by 20 frames so MainCommand 27 never collides on the same frame as MainCommand 13
+            this.isWaitingToOpenNativeList = true;
+            this.frameDelay = 20;
         }
-        else if (this.pendingHash != this.lastStateHash) {
-            this.pendingHash = this.lastStateHash;
-            this.dataStabilizedTime = DateTime.MaxValue;
-        }
-
-        if (this.dataStabilizedTime != DateTime.MaxValue && now >= this.dataStabilizedTime) {
-            this.lastStateHash = this.pendingHash;
-            this.dataStabilizedTime = DateTime.MaxValue;
-            this.timeoutTime = DateTime.MaxValue;
-            this.RefreshState();
-        }
-        else if (this.isManualRefreshPending && now >= this.timeoutTime) {
-            this.timeoutTime = DateTime.MaxValue;
-            this.RefreshState();
+        else {
+            this.CancelPendingRefreshFlag();
+            this.scanner.RequestServerUpdate();
         }
     }
 
-    private void RefreshState() {
-        this.isManualRefreshPending = false;
-        var scannedCharacters = this.scanner.ScanMembers().ToList();
-
-        if (scannedCharacters.Count == 0 && this.currentState.Count > 0) {
-            var localPlayer = this.objectTable.LocalPlayer;
-            bool hasFc = localPlayer != null && localPlayer.CompanyTag != null && !string.IsNullOrEmpty(localPlayer.CompanyTag.TextValue);
-
-            if (hasFc) {
-                this.DataUpdated?.Invoke();
+    protected override void OnTick() {
+        if (this.isWaitingToOpenNativeList) {
+            if (this.frameDelay > 0) {
+                this.frameDelay--;
                 return;
             }
+
+            this.isWaitingToOpenNativeList = false;
+            if (!this.scanner.CanToggleNativeList()) return;
+
+            this.scanner.ToggleNativeList();
+            this.isNativeListOpen = true;
+            this.frameDelay = 15;
+            return;
         }
 
-        var newState = new Dictionary<ulong, Character>();
+        if (!this.isNativeListOpen) return;
 
-        foreach (var c in this.currentState) {
-            if (c.ContentId > 0) newState[c.ContentId] = c;
+        if (this.frameDelay > 0) this.frameDelay--;
+        else {
+            this.isNativeListOpen = false;
+            this.scanner.ToggleNativeList();
         }
-
-        foreach (var scanned in scannedCharacters) {
-            if (scanned.ContentId > 0) newState[scanned.ContentId] = scanned;
-        }
-
-        this.currentState = newState.Values.ToList();
-        this.DataUpdated?.Invoke();
     }
 
-    public void Dispose() {
-        this.framework.Update -= this.OnFrameworkUpdate;
-        this.clientState.Logout -= this.OnLogout;
+    protected override bool ShouldAbortEmptyScan(int expectedEntryCount) {
+        var localPlayer = this.objectTable.LocalPlayer;
+        bool hasFc = localPlayer != null && localPlayer.CompanyTag != null && !string.IsNullOrEmpty(localPlayer.CompanyTag.TextValue);
+        return hasFc || expectedEntryCount > 0;
     }
 }

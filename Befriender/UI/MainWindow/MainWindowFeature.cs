@@ -32,7 +32,7 @@ public class MainWindowFeature : IFeatureModule {
         services.AddSingleton<RemoveConfirmationModalComponent>();
         services.AddSingleton<DeleteConfirmationModalComponent>();
 
-        // Register the tabs
+        // Tabs
         services.AddSingleton<ITab, FriendListTab>();
         services.AddSingleton<ITab, OthersTab>();
         services.AddSingleton<ITab, FreeCompanyTab>();

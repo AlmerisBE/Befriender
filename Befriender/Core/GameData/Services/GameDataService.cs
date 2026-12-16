@@ -5,11 +5,17 @@ using Befriender.Core.Localization.Contracts;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using Lumina.Excel.Sheets;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 
 public class GameDataService : IGameDataService {
     private IDataManager dataManager;
     private IObjectTable objectTable;
     private ILocalizationService loc;
+
+    private ConcurrentDictionary<uint, string> worldNameCache = new();
+    private ConcurrentDictionary<byte, string> jobAbbreviationCache = new();
+    private ConcurrentDictionary<uint, string> locationNameCache = new();
 
     public GameDataService(IDataManager dataManager, IObjectTable objectTable, ILocalizationService loc) {
         this.dataManager = dataManager;
@@ -18,43 +24,43 @@ public class GameDataService : IGameDataService {
     }
 
     public string GetWorldName(uint worldId) {
-        if (worldId == 0) {
-            return string.Empty;
-        }
+        if (worldId == 0) return string.Empty;
+        if (this.worldNameCache.TryGetValue(worldId, out var cached)) return cached;
 
         var sheet = this.dataManager.GetExcelSheet<World>();
-        if (sheet == null) {
-            return worldId.ToString();
-        }
+        if (sheet == null) return worldId.ToString();
 
         var row = sheet.GetRowOrDefault(worldId);
-        return row.HasValue ? row.Value.Name.ToString() : worldId.ToString();
+        if (!row.HasValue) return worldId.ToString();
+
+        string resolved = row.Value.Name.ToString();
+        if (!string.IsNullOrEmpty(resolved)) this.worldNameCache[worldId] = resolved;
+        return resolved;
     }
 
     public string GetJobAbbreviation(byte jobId) {
-        if (jobId == 0) {
-            return string.Empty;
-        }
+        if (jobId == 0) return string.Empty;
+        if (this.jobAbbreviationCache.TryGetValue(jobId, out var cached)) return cached;
 
         var sheet = this.dataManager.GetExcelSheet<ClassJob>();
-        if (sheet == null) {
-            return jobId.ToString();
-        }
+        if (sheet == null) return jobId.ToString();
 
         var row = sheet.GetRowOrDefault(jobId);
-        return row.HasValue ? row.Value.Abbreviation.ToString() : jobId.ToString();
+        if (!row.HasValue) return jobId.ToString();
+
+        string resolved = row.Value.Abbreviation.ToString();
+        if (!string.IsNullOrEmpty(resolved)) this.jobAbbreviationCache[jobId] = resolved;
+        return resolved;
     }
 
     public uint GetJobIconId(byte jobId) {
-        if (jobId == 0) {
-            return 0;
-        }
-
+        if (jobId == 0) return 0;
         return 62100 + (uint)jobId;
     }
 
     public string GetLocationName(uint territoryId) {
         if (territoryId == 0) return string.Empty;
+        if (this.locationNameCache.TryGetValue(territoryId, out var cached)) return cached;
 
         var territorySheet = this.dataManager.GetExcelSheet<TerritoryType>();
         if (territorySheet == null) return territoryId.ToString();
@@ -72,12 +78,15 @@ public class GameDataService : IGameDataService {
         };
 
         foreach (var id in candidateIds) {
-            if (id > 0) {
-                var placeRow = placeNameSheet.GetRowOrDefault(id);
-                if (placeRow.HasValue) {
-                    string name = placeRow.Value.Name.ToString();
-                    if (!string.IsNullOrWhiteSpace(name)) return name;
-                }
+            if (id == 0) continue;
+
+            var placeRow = placeNameSheet.GetRowOrDefault(id);
+            if (!placeRow.HasValue) continue;
+
+            string name = placeRow.Value.Name.ToString();
+            if (!string.IsNullOrWhiteSpace(name)) {
+                this.locationNameCache[territoryId] = name;
+                return name;
             }
         }
 
@@ -85,19 +94,13 @@ public class GameDataService : IGameDataService {
     }
 
     private bool IsInDutyTerritory(uint territoryId) {
-        if (territoryId == 0) {
-            return false;
-        }
+        if (territoryId == 0) return false;
 
         var sheet = this.dataManager.GetExcelSheet<TerritoryType>();
-        if (sheet == null) {
-            return false;
-        }
+        if (sheet == null) return false;
 
         var row = sheet.GetRowOrDefault(territoryId);
-        if (!row.HasValue) {
-            return false;
-        }
+        if (!row.HasValue) return false;
 
         return row.Value.TerritoryIntendedUse.RowId switch {
             3 or 4 or 8 or 10 or 18 or 26 or 27 or 28 or 29 or 31 or 33 or 34 or 36 or 37 or 38 or 39 or 41 or 46 or 47 or 48 or 52 or 53 or 54 or 56 or 57 or 58 or 59 or 60 or 61 or 63 => true,
@@ -107,24 +110,23 @@ public class GameDataService : IGameDataService {
 
     public bool IsCrossWorld(uint currentWorldId, uint homeWorldId, ulong stateMask, uint locationId) {
         var state = (InfoProxyCommonList.CharacterData.OnlineStatus)stateMask;
-
-        if (state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.InDuty) ||
+        bool isInInstancedContent =
+            state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.InDuty) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.SharingDuty) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.SimilarDuty) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.PvP) ||
-            (stateMask != 0 && this.IsInDutyTerritory(locationId))) {
-            return false;
-        }
+            (stateMask != 0 && this.IsInDutyTerritory(locationId));
+
+        if (isInInstancedContent) return false;
 
         var localPlayer = this.objectTable.LocalPlayer;
-        if (localPlayer == null) {
-            return currentWorldId > 0 && currentWorldId != homeWorldId;
-        }
+        if (localPlayer == null) return (currentWorldId > 0 && currentWorldId != homeWorldId) || state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.AnotherWorld);
 
         var localWorldId = localPlayer.CurrentWorld.RowId;
-        var friendWorldId = currentWorldId > 0 ? currentWorldId : homeWorldId;
+        if (currentWorldId > 0) return localWorldId != currentWorldId;
+        if (state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.AnotherWorld)) return true;
 
-        return localWorldId != friendWorldId;
+        return homeWorldId > 0 && localWorldId != homeWorldId;
     }
 
     public string GetDisplayLocation(uint locationId, uint currentWorldId, uint homeWorldId, ulong stateMask) {
@@ -134,7 +136,6 @@ public class GameDataService : IGameDataService {
         }
 
         var locationName = this.GetLocationName(locationId);
-
         if (string.IsNullOrEmpty(locationName) || locationName == locationId.ToString() || locationId == 0) {
             uint displayWorld = currentWorldId > 0 ? currentWorldId : homeWorldId;
             return this.GetWorldName(displayWorld);
@@ -153,7 +154,7 @@ public class GameDataService : IGameDataService {
     public ushort GetMapSizeFactor(uint mapId) {
         if (mapId == 0) return 100;
 
-        var mapSheet = this.dataManager.GetExcelSheet<Map>();
+        var mapSheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Map>();
         if (mapSheet == null) return 100;
 
         var mapRow = mapSheet.GetRowOrDefault(mapId);
@@ -161,11 +162,9 @@ public class GameDataService : IGameDataService {
     }
 
     private uint GetOnlineStatusRowId(bool isOnline, ulong stateMask, byte onlineStatusId, uint locationId) {
-        if (!isOnline) {
-            return 10;
-        }
+        if (!isOnline) return 10;
 
-        uint rowId = 47; // Default to Online
+        uint rowId = 47;
 
         if (stateMask > 0) {
             var state = (InfoProxyCommonList.CharacterData.OnlineStatus)stateMask;
@@ -214,17 +213,9 @@ public class GameDataService : IGameDataService {
         }
         else if (onlineStatusId > 0) {
             rowId = onlineStatusId;
-            // Apply the smart override even for proximity-detected friends!
-            if (this.IsInDutyTerritory(locationId) && rowId == 47) {
-                return 43;
-            }
+            if (this.IsInDutyTerritory(locationId) && rowId == 47) return 43;
         }
-        else {
-            // No mask, no ID, but IsOnline is true
-            if (this.IsInDutyTerritory(locationId)) {
-                return 43;
-            }
-        }
+        else if (this.IsInDutyTerritory(locationId)) return 43;
 
         return rowId;
     }
@@ -233,20 +224,13 @@ public class GameDataService : IGameDataService {
         uint rowId = this.GetOnlineStatusRowId(isOnline, stateMask, onlineStatusId, locationId);
         bool isCrossWorld = this.IsCrossWorld(currentWorldId, homeWorldId, stateMask, locationId);
 
-        if (rowId == 10) {
-            return (61504, this.loc.Translate("Status_Offline"));
-        }
-
-        if (rowId == 47 && isCrossWorld) {
-            return (61505, this.loc.Translate("Status_CrossWorld"));
-        }
+        if (rowId == 10) return (61504, this.loc.Translate("Status_Offline"));
+        if (rowId == 47 && isCrossWorld) return (61505, this.loc.Translate("Status_CrossWorld"));
 
         var sheet = this.dataManager.GetExcelSheet<OnlineStatus>();
         if (sheet != null) {
             var row = sheet.GetRowOrDefault(rowId);
-            if (row.HasValue) {
-                return (row.Value.Icon, row.Value.Name.ToString());
-            }
+            if (row.HasValue) return (row.Value.Icon, row.Value.Name.ToString());
         }
 
         return (61505, this.loc.Translate("Status_Unknown"));
@@ -254,8 +238,8 @@ public class GameDataService : IGameDataService {
 
     public bool IsFriendAvailable(ulong stateMask) {
         var state = (InfoProxyCommonList.CharacterData.OnlineStatus)stateMask;
-
-        if (state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.AnotherWorld) ||
+        bool isUnavailable =
+            state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.AnotherWorld) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.InDuty) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.SharingDuty) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.SimilarDuty) ||
@@ -263,35 +247,20 @@ public class GameDataService : IGameDataService {
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.ViewingCutscene) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.Busy) ||
             state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.AwayFromKeyboard) ||
-            state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.CameraMode)) {
-            return false;
-        }
+            state.HasFlag(InfoProxyCommonList.CharacterData.OnlineStatus.CameraMode);
 
-        return true;
+        return !isUnavailable;
     }
 
     public string GetClientLanguageString(byte languageMask) {
-        if (languageMask == 0) {
-            return "None";
-        }
+        if (languageMask == 0) return "None";
 
-        var languages = new System.Collections.Generic.List<string>();
+        var languages = new List<string>();
 
-        if ((languageMask & 1) != 0) {
-            languages.Add("JA");
-        }
-
-        if ((languageMask & 2) != 0) {
-            languages.Add("EN");
-        }
-
-        if ((languageMask & 4) != 0) {
-            languages.Add("DE");
-        }
-
-        if ((languageMask & 8) != 0) {
-            languages.Add("FR");
-        }
+        if ((languageMask & 1) != 0) languages.Add("JA");
+        if ((languageMask & 2) != 0) languages.Add("EN");
+        if ((languageMask & 4) != 0) languages.Add("DE");
+        if ((languageMask & 8) != 0) languages.Add("FR");
 
         return languages.Count > 0 ? string.Join(" ", languages) : "None";
     }
@@ -306,84 +275,56 @@ public class GameDataService : IGameDataService {
     }
 
     public string GetGrandCompanyName(byte grandCompanyId) {
-        if (grandCompanyId == 0) {
-            return string.Empty;
-        }
+        if (grandCompanyId == 0) return string.Empty;
 
-        var sheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.GrandCompany>();
-        if (sheet == null) {
-            return grandCompanyId.ToString();
-        }
+        var sheet = this.dataManager.GetExcelSheet<GrandCompany>();
+        if (sheet == null) return grandCompanyId.ToString();
 
         var row = sheet.GetRowOrDefault(grandCompanyId);
         return row.HasValue ? row.Value.Name.ToString() : grandCompanyId.ToString();
     }
 
     public string GetTitleName(ushort titleId, byte gender) {
-        if (titleId == 0) {
-            return string.Empty;
-        }
+        if (titleId == 0) return string.Empty;
 
         var sheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Title>();
         var row = sheet?.GetRowOrDefault(titleId);
-        if (!row.HasValue) {
-            return titleId.ToString();
-        }
+        if (!row.HasValue) return titleId.ToString();
 
         return gender == 1 ? row.Value.Feminine.ToString() : row.Value.Masculine.ToString();
     }
 
     public string GetRaceName(byte raceId, byte gender) {
-        if (raceId == 0) {
-            return string.Empty;
-        }
+        if (raceId == 0) return string.Empty;
 
-        var sheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Race>();
+        var sheet = this.dataManager.GetExcelSheet<Race>();
         var row = sheet?.GetRowOrDefault(raceId);
-        if (!row.HasValue) {
-            return raceId.ToString();
-        }
+        if (!row.HasValue) return raceId.ToString();
 
         return gender == 1 ? row.Value.Feminine.ToString() : row.Value.Masculine.ToString();
     }
 
     public string GetTribeName(byte tribeId, byte gender) {
-        if (tribeId == 0) {
-            return string.Empty;
-        }
+        if (tribeId == 0) return string.Empty;
 
-        var sheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Tribe>();
+        var sheet = this.dataManager.GetExcelSheet<Tribe>();
         var row = sheet?.GetRowOrDefault(tribeId);
-        if (!row.HasValue) {
-            return tribeId.ToString();
-        }
+        if (!row.HasValue) return tribeId.ToString();
 
         return gender == 1 ? row.Value.Feminine.ToString() : row.Value.Masculine.ToString();
     }
 
     public bool IsStandardTerritory(uint territoryId) {
-        if (territoryId == 0) {
-            return false;
-        }
+        if (territoryId == 0) return false;
 
         var sheet = this.dataManager.GetExcelSheet<TerritoryType>();
-        if (sheet == null) {
-            return false;
-        }
+        if (sheet == null) return false;
 
         var row = sheet.GetRowOrDefault(territoryId);
-        if (!row.HasValue) {
-            return false;
-        }
+        if (!row.HasValue) return false;
 
-        // If Lumina can resolve a specific PlaceName or PlaceNameZone, it is a fully qualified zone (Gold Saucer, Inn, Dungeon, etc.).
-        // We must trust the local client memory as the absolute truth for these zones.
-        // Generic instanced housing interiors lack these IDs, which will return false and correctly trigger the server anchor fallback.
-        if (row.Value.PlaceName.RowId > 0 || row.Value.PlaceNameZone.RowId > 0) {
-            return true;
-        }
+        if (row.Value.PlaceName.RowId > 0 || row.Value.PlaceNameZone.RowId > 0) return true;
 
-        // Fallback for ultimate safety based on intended use (Open World = 0, City = 1, Housing Exterior = 2)
         return row.Value.TerritoryIntendedUse.RowId switch {
             0 or 1 or 2 => true,
             _ => false
