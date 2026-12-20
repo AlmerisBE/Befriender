@@ -27,7 +27,7 @@ public class AutomationService : IDisposable {
     private readonly TimeSpan departureDelay = TimeSpan.FromSeconds(10);
 
     private Random random = new();
-    private DateTime nextPeriodicSyncTime = DateTime.MaxValue;
+    internal DateTime NextPeriodicSyncTime = DateTime.MaxValue;
 
     public AutomationService(
         IClientState clientState,
@@ -45,6 +45,7 @@ public class AutomationService : IDisposable {
         this.condition = condition;
 
         this.clientState.Login += this.OnLogin;
+        this.clientState.Logout += this.OnLogout;
         this.clientState.TerritoryChanged += this.OnTerritoryChanged;
         this.proximityService.CharactersDeparted += this.OnCharactersDeparted;
         this.framework.Update += this.OnFrameworkUpdate;
@@ -54,13 +55,17 @@ public class AutomationService : IDisposable {
 
     private void ScheduleNextPeriodicSync() {
         var config = this.configService.GetConfig();
-        int min = config.MinSyncIntervalMinutes;
-        int max = config.MaxSyncIntervalMinutes;
-
-        if (min > max) min = max;
+        int min = Math.Clamp(config.MinSyncIntervalMinutes, 1, 60);
+        int max = Math.Clamp(config.MaxSyncIntervalMinutes, min, 60);
 
         int delayMinutes = this.random.Next(min, max + 1);
-        this.nextPeriodicSyncTime = DateTime.Now.AddMinutes(delayMinutes);
+        this.NextPeriodicSyncTime = DateTime.Now.AddMinutes(delayMinutes);
+    }
+
+    private void OnLogout(int type, int code) {
+        this.fullRefreshPending = false;
+        this.refreshTriggerTime = null;
+        this.pendingSourcesToRefresh.Clear();
     }
 
     private void OnLogin() {
@@ -79,7 +84,7 @@ public class AutomationService : IDisposable {
     }
 
     private void OnCharactersDeparted(IEnumerable<Character> characters) {
-        if (!this.configService.GetConfig().SyncOnProximityDeparture) return;
+        if (!this.clientState.IsLoggedIn || !this.configService.GetConfig().SyncOnProximityDeparture) return;
 
         bool sourcesAdded = false;
 
@@ -99,6 +104,8 @@ public class AutomationService : IDisposable {
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
+        if (!this.clientState.IsLoggedIn) return;
+
         if (this.refreshTriggerTime.HasValue && DateTime.Now >= this.refreshTriggerTime.Value) {
             // Safely postpone the sync if the client is still transitioning (loading screens)
             if (this.condition[ConditionFlag.BetweenAreas] || this.condition[ConditionFlag.BetweenAreas51]) {
@@ -119,9 +126,9 @@ public class AutomationService : IDisposable {
             }
         }
 
-        if (DateTime.Now >= this.nextPeriodicSyncTime) {
+        if (DateTime.Now >= this.NextPeriodicSyncTime) {
             if (this.condition[ConditionFlag.BetweenAreas] || this.condition[ConditionFlag.BetweenAreas51]) {
-                this.nextPeriodicSyncTime = DateTime.Now.AddSeconds(10);
+                this.NextPeriodicSyncTime = DateTime.Now.AddSeconds(10);
                 return;
             }
             this.registry.RequestRefresh(false);
@@ -131,6 +138,7 @@ public class AutomationService : IDisposable {
 
     public void Dispose() {
         this.clientState.Login -= this.OnLogin;
+        this.clientState.Logout -= this.OnLogout;
         this.clientState.TerritoryChanged -= this.OnTerritoryChanged;
         this.proximityService.CharactersDeparted -= this.OnCharactersDeparted;
         this.framework.Update -= this.OnFrameworkUpdate;

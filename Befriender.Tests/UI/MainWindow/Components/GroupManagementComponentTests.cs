@@ -43,6 +43,7 @@ public class GroupManagementComponentTests {
         Assert.Null(char1.CustomGroupId);
         Assert.NotNull(char2.CustomGroupId); // Unaffected character
         this.mockRegistry.Received(1).SaveMasterList();
+        this.mockRegistry.Received(1).NotifyDataChanged();
         this.mockGroupRepository.Received(1).RemoveGroup(groupId);
     }
 }

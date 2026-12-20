@@ -1,6 +1,7 @@
 ﻿using Befriender.Core.Localization.Contracts;
 using Dalamud.Game;
 using Dalamud.Plugin.Services;
+using System;
 using System.Collections.Generic;
 
 namespace Befriender.Core.Localization.Services;
@@ -38,7 +39,7 @@ public class LocalizationService : ILocalizationService {
         var currentLanguage = this.clientState.ClientLanguage;
 
         // 1. Try to find the translation in the current UI language
-        if (this.translations[currentLanguage].TryGetValue(key, out var translation)) {
+        if (this.translations.TryGetValue(currentLanguage, out var languageDict) && languageDict.TryGetValue(key, out var translation)) {
             return translation;
         }
 
@@ -52,6 +53,12 @@ public class LocalizationService : ILocalizationService {
     }
 
     public string Translate(string key, params object[] args) {
-        return string.Format(this.Translate(key), args);
+        string template = this.Translate(key);
+        try {
+            return string.Format(template, args);
+        }
+        catch (FormatException) {
+            return template;
+        }
     }
 }

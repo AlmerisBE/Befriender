@@ -1,11 +1,13 @@
 ﻿namespace Befriender.UI.MainWindow.Components;
 
 using Befriender.Core.Characters.Contracts;
+using Befriender.Core.Characters.Models;
 using Befriender.Core.Localization.Contracts;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -16,6 +18,8 @@ public class GroupManagementComponent {
 
     private string newGroupBuffer = string.Empty;
     private Guid? groupToOpen = null;
+    private Dictionary<Guid, string> titleBuffers = new();
+    private Dictionary<Guid, string> descriptionBuffers = new();
 
     public string InternalName => "Tab_Groups";
     public string Name => this.loc.Translate("Tab_Groups");
@@ -40,8 +44,13 @@ public class GroupManagementComponent {
             c.CustomGroupId = null;
         }
 
-        if (charsInGroup.Count > 0) this.registry.SaveMasterList();
+        if (charsInGroup.Count > 0) {
+            this.registry.SaveMasterList();
+            this.registry.NotifyDataChanged();
+        }
 
+        this.titleBuffers.Remove(groupId);
+        this.descriptionBuffers.Remove(groupId);
         this.groupRepository.RemoveGroup(groupId);
     }
 
@@ -109,18 +118,40 @@ public class GroupManagementComponent {
                 ImGui.Separator();
                 ImGui.Spacing();
 
-                string titleBuffer = group.Title;
-                ImGui.SetNextItemWidth(-1);
-                if (ImGui.InputText(this.loc.Translate("Group_Title"), ref titleBuffer, 50)) {
-                    group.Title = titleBuffer;
-                    this.groupRepository.UpdateGroup(group);
+                if (!this.titleBuffers.TryGetValue(group.Id, out var titleBuffer)) {
+                    titleBuffer = group.Title;
                 }
 
-                string descBuffer = group.Description;
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.InputText(this.loc.Translate("Group_Title"), ref titleBuffer, 50)) {
+                    this.titleBuffers[group.Id] = titleBuffer;
+                }
+                if (ImGui.IsItemDeactivatedAfterEdit()) {
+                    if (this.titleBuffers.Remove(group.Id, out var editedTitle)) {
+                        this.groupRepository.UpdateGroup(new CharacterGroup {
+                            Id = group.Id,
+                            Title = editedTitle,
+                            Description = group.Description
+                        });
+                    }
+                }
+
+                if (!this.descriptionBuffers.TryGetValue(group.Id, out var descBuffer)) {
+                    descBuffer = group.Description;
+                }
+
                 ImGui.SetNextItemWidth(-1);
                 if (ImGui.InputTextMultiline(this.loc.Translate("Group_Description"), ref descBuffer, 255, new Vector2(-1, 80))) {
-                    group.Description = descBuffer;
-                    this.groupRepository.UpdateGroup(group);
+                    this.descriptionBuffers[group.Id] = descBuffer;
+                }
+                if (ImGui.IsItemDeactivatedAfterEdit()) {
+                    if (this.descriptionBuffers.Remove(group.Id, out var editedDesc)) {
+                        this.groupRepository.UpdateGroup(new CharacterGroup {
+                            Id = group.Id,
+                            Title = group.Title,
+                            Description = editedDesc
+                        });
+                    }
                 }
 
                 ImGui.Spacing();

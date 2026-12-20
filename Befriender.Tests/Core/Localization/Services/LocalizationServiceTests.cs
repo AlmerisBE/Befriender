@@ -91,4 +91,20 @@ public class LocalizationServiceTests {
         // Assert
         Assert.Equal("Welcome Almeris to Befriender!", result);
     }
+
+    [Fact]
+    public void LocalizationService_Translate_HandlesUnsupportedLanguageAndMalformedFormat() {
+        var mockClientState = Substitute.For<IClientState>();
+        mockClientState.ClientLanguage.Returns((ClientLanguage)99);
+
+        var mockProvider = Substitute.For<ILocalizationProvider>();
+        var dummyTranslations = new Dictionary<ClientLanguage, Dictionary<string, string>> {
+            { ClientLanguage.English, new Dictionary<string, string> { { "Bad_Format", "Hello {0} and {1}" } } }
+        };
+        mockProvider.GetTranslations().Returns(dummyTranslations);
+
+        var service = new LocalizationService(mockClientState, new[] { mockProvider });
+
+        Assert.Equal("Hello {0} and {1}", service.Translate("Bad_Format", "OnlyOneArg"));
+    }
 }

@@ -55,6 +55,20 @@ public class ThemeServiceTests : IDisposable {
         Assert.Equal("Dark", service.CurrentThemeName);
     }
 
+    [Fact]
+    public void Constructor_SkipsThemeWithNullPalette_AndLogsWarning() {
+        var themesDir = Path.Combine(this.tempDirectory, "Themes");
+        Directory.CreateDirectory(themesDir);
+        File.WriteAllText(Path.Combine(themesDir, "Broken.json"), "{ \"Name\": \"Broken\", \"Palette\": null }");
+
+        var mockLog = Substitute.For<Dalamud.Plugin.Services.IPluginLog>();
+        var service = new ThemeService(this.mockConfigService, this.mockPluginInterface, mockLog);
+
+        Assert.DoesNotContain("Broken", service.GetAvailableThemes());
+        Assert.NotNull(service.CurrentPalette);
+        mockLog.Received(1).Warning(Arg.Is<string>(s => s.Contains("Broken.json")));
+    }
+
     public void Dispose() {
         if (Directory.Exists(this.tempDirectory)) Directory.Delete(this.tempDirectory, true);
     }

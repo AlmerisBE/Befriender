@@ -64,4 +64,23 @@ public class FreeCompanySourceTests {
         this.mockScanner.DidNotReceive().ToggleNativeList();
         this.mockScanner.Received(1).RequestServerUpdate();
     }
+
+    [Fact]
+    public void OnTick_SkipsClosingToggle_WhenCanToggleBecomesFalseBeforeDelayExpires() {
+        this.mockConfigService.GetConfig().Returns(new PluginConfiguration { AutoSyncFreeCompanyOnLogin = false });
+        this.mockScanner.CanToggleNativeList().Returns(true);
+        using var source = this.CreateSource();
+
+        source.RequestRefresh(true);
+        var updateMethod = typeof(FreeCompanySource).BaseType?.GetMethod("OnFrameworkUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        for (int i = 0; i < 21; i++) updateMethod?.Invoke(source, new object[] { this.mockFramework });
+        this.mockScanner.Received(1).ToggleNativeList();
+
+        // Simulate entering duty/cutscene/logout before the close delay finishes
+        this.mockScanner.CanToggleNativeList().Returns(false);
+        for (int i = 0; i < 16; i++) updateMethod?.Invoke(source, new object[] { this.mockFramework });
+
+        this.mockScanner.Received(1).ToggleNativeList();
+    }
 }

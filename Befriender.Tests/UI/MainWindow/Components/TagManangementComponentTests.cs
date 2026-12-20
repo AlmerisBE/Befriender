@@ -43,6 +43,7 @@ public class TagManagementComponentTests {
         Assert.Empty(char1.Tags);
         Assert.Single(char2.Tags); // Unaffected character
         this.mockRegistry.Received(1).SaveMasterList();
+        this.mockRegistry.Received(1).NotifyDataChanged();
         this.mockTagRepository.Received(1).RemoveTag(tagId);
     }
 }

@@ -62,19 +62,28 @@ public class IpcProviderService : IIpcProviderService, IDisposable {
         return JsonSerializer.Serialize(dtos, this.jsonOptions);
     }
 
+    private static readonly HashSet<Guid> ReservedSourceIds = new() {
+        Guid.Parse("51000000-0000-0000-0000-000000000001"), // FriendList
+        Guid.Parse("51000000-0000-0000-0000-000000000002")  // FreeCompany
+    };
+
     private bool RegisterExternalSource(string sourceGuidStr, string sourceName, int priority) {
-        if (!Guid.TryParse(sourceGuidStr, out var sourceId)) {
+        if (!Guid.TryParse(sourceGuidStr, out var sourceId) || sourceId == Guid.Empty) {
             return false;
         }
 
-        var source = new DynamicIpcSource(sourceId, sourceName, priority);
+        if (ReservedSourceIds.Contains(sourceId) || string.IsNullOrWhiteSpace(sourceName)) {
+            return false;
+        }
+
+        var source = new DynamicIpcSource(sourceId, sourceName.Trim(), priority);
         if (!this.externalSources.TryAdd(sourceId, source)) {
             return true;
         }
 
         this.registry.RegisterSource(source);
 
-        this.pluginLog.Debug($"[IPC] External source registered: {sourceName} ({sourceId})");
+        this.pluginLog.Debug($"[IPC] External source registered: {source.Name} ({sourceId})");
         return true;
     }
 
@@ -93,16 +102,18 @@ public class IpcProviderService : IIpcProviderService, IDisposable {
                 return false;
             }
 
-            var characters = dtos.Select(dto => new Character {
-                ContentId = dto.ContentId,
-                Name = dto.Name,
-                HomeWorldId = dto.HomeWorldId,
-                CurrentWorldId = dto.CurrentWorldId,
-                LocationId = dto.LocationId,
-                JobId = dto.JobId,
-                IsOnline = dto.IsOnline,
-                FcTag = dto.FcTag
-            }).ToList();
+            var characters = dtos
+                .Where(dto => dto != null)
+                .Select(dto => new Character {
+                    ContentId = dto.ContentId,
+                    Name = dto.Name,
+                    HomeWorldId = dto.HomeWorldId,
+                    CurrentWorldId = dto.CurrentWorldId,
+                    LocationId = dto.LocationId,
+                    JobId = dto.JobId,
+                    IsOnline = dto.IsOnline,
+                    FcTag = dto.FcTag
+                }).ToList();
 
             source.UpdateState(characters);
             return true;

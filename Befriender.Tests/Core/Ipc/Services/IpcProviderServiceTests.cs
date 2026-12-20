@@ -70,4 +70,40 @@ public class IpcProviderServiceTests {
         service.Dispose();
         mockRegistry.Received(1).UnregisterSource(sourceId);
     }
+
+    [Fact]
+    public void RegisterExternalSource_RejectsEmptyReservedOrBlankName_AndFiltersNullDtos() {
+        var mockPluginInterface = Substitute.For<IDalamudPluginInterface>();
+        var mockRegistry = Substitute.For<ICharacterRegistry>();
+        var mockLog = Substitute.For<IPluginLog>();
+
+        var mockGet = Substitute.For<ICallGateProvider<string>>();
+        var mockRegister = Substitute.For<ICallGateProvider<string, string, int, bool>>();
+        var mockUpdate = Substitute.For<ICallGateProvider<string, string, bool>>();
+
+        Func<string, string, int, bool>? registerCallback = null;
+        Func<string, string, bool>? updateCallback = null;
+
+        mockRegister.When(x => x.RegisterFunc(Arg.Any<Func<string, string, int, bool>>()))
+            .Do(ci => registerCallback = ci.Arg<Func<string, string, int, bool>>());
+        mockUpdate.When(x => x.RegisterFunc(Arg.Any<Func<string, string, bool>>()))
+            .Do(ci => updateCallback = ci.Arg<Func<string, string, bool>>());
+
+        mockPluginInterface.GetIpcProvider<string>("Befriender.GetCharacters").Returns(mockGet);
+        mockPluginInterface.GetIpcProvider<string, string, int, bool>("Befriender.RegisterSource").Returns(mockRegister);
+        mockPluginInterface.GetIpcProvider<string, string, bool>("Befriender.UpdateSourceData").Returns(mockUpdate);
+
+        using var service = new IpcProviderService(mockPluginInterface, mockRegistry, mockLog);
+        service.Initialize();
+
+        Assert.False(registerCallback!(Guid.Empty.ToString(), "Empty", 1));
+        Assert.False(registerCallback!("51000000-0000-0000-0000-000000000001", "SpoofedFriendList", 1));
+        Assert.False(registerCallback!("51000000-0000-0000-0000-000000000002", "SpoofedFC", 1));
+        Assert.False(registerCallback!(Guid.NewGuid().ToString(), "   ", 1));
+        mockRegistry.DidNotReceiveWithAnyArgs().RegisterSource(default!);
+
+        var validId = Guid.NewGuid();
+        Assert.True(registerCallback!(validId.ToString(), "ValidSource", 2));
+        Assert.True(updateCallback!(validId.ToString(), "[null, {\"name\":\"Alice\",\"homeWorldId\":33}]"));
+    }
 }

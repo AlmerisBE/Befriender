@@ -84,7 +84,7 @@ public class FreeCompanySource : AbstractPolledCharacterSource {
         if (this.frameDelay > 0) this.frameDelay--;
         else {
             this.isNativeListOpen = false;
-            this.scanner.ToggleNativeList();
+            if (this.scanner.CanToggleNativeList()) this.scanner.ToggleNativeList();
         }
     }
 

@@ -47,4 +47,15 @@ public class CharacterIdentityReconciliationTests {
         Assert.Single(character.PreviousNames, "Y'shtola Rhul");
         Assert.Single(character.PreviousHomeWorldIds, 80u);
     }
+
+    [Fact]
+    public void IsSameIdentity_ReturnsFalse_WhenBothHomeWorldIdsAreZero() {
+        var character = new Character {
+            ContentId = 0,
+            Name = "Unknown World",
+            HomeWorldId = 0
+        };
+
+        Assert.False(character.IsSameIdentity(0, "Unknown World", 0));
+    }
 }

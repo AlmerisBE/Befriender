@@ -21,6 +21,7 @@ public class AutomationServiceTests {
         var mockFramework = Substitute.For<IFramework>();
         var mockCondition = Substitute.For<ICondition>();
 
+        mockClientState.IsLoggedIn.Returns(true);
         mockConfigService.GetConfig().Returns(new PluginConfiguration { SyncOnLogin = true });
 
         using var service = new AutomationService(mockClientState, mockConfigService, mockRegistry, mockProximity, mockFramework, mockCondition) {
@@ -55,7 +56,7 @@ public class AutomationServiceTests {
     }
 
     [Fact]
-    public void OnFrameworkUpdate_TriggersPeriodicSync_WhenTimeElapsed() {
+    public void OnFrameworkUpdate_TriggersPeriodicSync_WhenTimeElapsed_AndClampsInvalidIntervals() {
         var mockClientState = Substitute.For<IClientState>();
         var mockConfigService = Substitute.For<IConfigurationService>();
         var mockRegistry = Substitute.For<ICharacterRegistry>();
@@ -63,13 +64,42 @@ public class AutomationServiceTests {
         var mockFramework = Substitute.For<IFramework>();
         var mockCondition = Substitute.For<ICondition>();
 
-        mockConfigService.GetConfig().Returns(new PluginConfiguration { MinSyncIntervalMinutes = 0, MaxSyncIntervalMinutes = 0 });
+        mockClientState.IsLoggedIn.Returns(true);
+        mockConfigService.GetConfig().Returns(new PluginConfiguration { MinSyncIntervalMinutes = 0, MaxSyncIntervalMinutes = int.MaxValue });
 
         using var service = new AutomationService(mockClientState, mockConfigService, mockRegistry, mockProximity, mockFramework, mockCondition);
 
-        Thread.Sleep(10);
+        // Invalid interval values must be clamped safely instead of triggering every frame or overflowing
+        Assert.True(service.NextPeriodicSyncTime > DateTime.Now.AddSeconds(30));
+
+        service.NextPeriodicSyncTime = DateTime.Now.AddMilliseconds(-10);
         mockFramework.Update += Raise.Event<IFramework.OnUpdateDelegate>(mockFramework);
 
         mockRegistry.Received(1).RequestRefresh(false);
+    }
+
+    [Fact]
+    public void OnLogout_ClearsPendingRefresh_AndPreventsSyncWhileLoggedOut() {
+        var mockClientState = Substitute.For<IClientState>();
+        var mockConfigService = Substitute.For<IConfigurationService>();
+        var mockRegistry = Substitute.For<ICharacterRegistry>();
+        var mockProximity = Substitute.For<IProximityService>();
+        var mockFramework = Substitute.For<IFramework>();
+        var mockCondition = Substitute.For<ICondition>();
+
+        mockClientState.IsLoggedIn.Returns(true);
+        mockConfigService.GetConfig().Returns(new PluginConfiguration { SyncOnLogin = true });
+
+        using var service = new AutomationService(mockClientState, mockConfigService, mockRegistry, mockProximity, mockFramework, mockCondition) {
+            LoginDelay = TimeSpan.Zero
+        };
+
+        mockClientState.Login += Raise.Event<Action>();
+        mockClientState.Logout += Raise.Event<IClientState.LogoutDelegate>(0, 0);
+        mockClientState.IsLoggedIn.Returns(false);
+
+        mockFramework.Update += Raise.Event<IFramework.OnUpdateDelegate>(mockFramework);
+
+        mockRegistry.DidNotReceive().RequestRefresh(false);
     }
 }

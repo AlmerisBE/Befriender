@@ -5,6 +5,7 @@ using Befriender.UI.Theme.Contracts;
 using Befriender.UI.Theme.Converters;
 using Befriender.UI.Theme.Models;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,6 +16,7 @@ using System.Text.Json;
 public class ThemeService : IThemeService {
     private IConfigurationService configurationService;
     private IDalamudPluginInterface pluginInterface;
+    private IPluginLog? pluginLog;
     private Dictionary<string, ThemePalette> palettes;
     private JsonSerializerOptions jsonOptions;
 
@@ -22,13 +24,18 @@ public class ThemeService : IThemeService {
     public string CurrentThemeName { get; private set; } = "Dark";
     public string ThemesDirectory { get; private set; } = string.Empty;
 
-    public ThemeService(IConfigurationService configurationService, IDalamudPluginInterface pluginInterface) {
+    public ThemeService(IConfigurationService configurationService, IDalamudPluginInterface pluginInterface, IPluginLog? pluginLog = null) {
         this.configurationService = configurationService;
         this.pluginInterface = pluginInterface;
+        this.pluginLog = pluginLog;
         this.palettes = new Dictionary<string, ThemePalette>(StringComparer.OrdinalIgnoreCase);
 
         this.jsonOptions = new JsonSerializerOptions { WriteIndented = true };
         this.jsonOptions.Converters.Add(new Vector4HexJsonConverter());
+
+        // Seed built-in defaults in memory so the plugin can always render even if disk I/O fails
+        this.palettes["Dark"] = this.GetDefaultDarkPalette();
+        this.palettes["Light"] = this.GetDefaultLightPalette();
 
         this.LoadThemesFromDisk();
 
@@ -38,24 +45,33 @@ public class ThemeService : IThemeService {
 
     private void LoadThemesFromDisk() {
         this.ThemesDirectory = Path.Combine(this.pluginInterface.ConfigDirectory.FullName, "Themes");
-        if (!Directory.Exists(this.ThemesDirectory)) {
-            Directory.CreateDirectory(this.ThemesDirectory);
-        }
 
-        this.EnsureDefaultThemeExists(this.ThemesDirectory, "Dark", "Almeris", this.GetDefaultDarkPalette());
-        this.EnsureDefaultThemeExists(this.ThemesDirectory, "Light", "Almeris", this.GetDefaultLightPalette());
+        try {
+            if (!Directory.Exists(this.ThemesDirectory)) {
+                Directory.CreateDirectory(this.ThemesDirectory);
+            }
 
-        foreach (var file in Directory.GetFiles(this.ThemesDirectory, "*.json")) {
-            try {
-                var json = File.ReadAllText(file);
-                var definition = JsonSerializer.Deserialize<ThemeDefinition>(json, this.jsonOptions);
-                if (definition != null && !string.IsNullOrEmpty(definition.Name)) {
-                    this.palettes[definition.Name] = definition.Palette;
+            this.EnsureDefaultThemeExists(this.ThemesDirectory, "Dark", "Almeris", this.palettes["Dark"]);
+            this.EnsureDefaultThemeExists(this.ThemesDirectory, "Light", "Almeris", this.palettes["Light"]);
+
+            foreach (var file in Directory.GetFiles(this.ThemesDirectory, "*.json")) {
+                try {
+                    var json = File.ReadAllText(file);
+                    var definition = JsonSerializer.Deserialize<ThemeDefinition>(json, this.jsonOptions);
+                    if (definition != null && !string.IsNullOrEmpty(definition.Name) && definition.Palette != null) {
+                        this.palettes[definition.Name] = definition.Palette;
+                    }
+                    else {
+                        this.pluginLog?.Warning($"[ThemeService] Skipped theme file '{file}' because name or palette was missing.");
+                    }
+                }
+                catch (Exception ex) {
+                    this.pluginLog?.Warning(ex, $"[ThemeService] Skipped malformed theme file '{file}'.");
                 }
             }
-            catch {
-                // Silently skip malformed JSON files
-            }
+        }
+        catch (Exception ex) {
+            this.pluginLog?.Warning(ex, "[ThemeService] Failed to access themes directory; falling back to built-in palettes.");
         }
     }
 

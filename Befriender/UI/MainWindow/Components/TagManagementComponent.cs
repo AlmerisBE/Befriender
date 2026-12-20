@@ -1,11 +1,13 @@
 ﻿namespace Befriender.UI.MainWindow.Components;
 
 using Befriender.Core.Characters.Contracts;
+using Befriender.Core.Characters.Models;
 using Befriender.Core.Localization.Contracts;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -14,6 +16,7 @@ public class TagManagementComponent {
     private ICharacterRegistry registry;
     private ILocalizationService loc;
     private string newTagBuffer = string.Empty;
+    private Dictionary<Guid, string> nameBuffers = new();
 
     public TagManagementComponent(ICharacterTagRepository tagRepository, ICharacterRegistry registry, ILocalizationService loc) {
         this.tagRepository = tagRepository;
@@ -34,8 +37,12 @@ public class TagManagementComponent {
             c.Tags.Remove(tagId);
         }
 
-        if (charsWithTag.Count > 0) this.registry.SaveMasterList();
+        if (charsWithTag.Count > 0) {
+            this.registry.SaveMasterList();
+            this.registry.NotifyDataChanged();
+        }
 
+        this.nameBuffers.Remove(tagId);
         this.tagRepository.RemoveTag(tagId);
     }
 
@@ -73,11 +80,21 @@ public class TagManagementComponent {
                 ImGui.PushID(tag.Id.ToString());
 
                 ImGui.TableNextColumn();
-                string nameBuffer = tag.Name;
+                if (!this.nameBuffers.TryGetValue(tag.Id, out var nameBuffer)) {
+                    nameBuffer = tag.Name;
+                }
+
                 ImGui.SetNextItemWidth(-1);
                 if (ImGui.InputText("##tagName", ref nameBuffer, 30)) {
-                    tag.Name = nameBuffer;
-                    this.tagRepository.UpdateTag(tag);
+                    this.nameBuffers[tag.Id] = nameBuffer;
+                }
+                if (ImGui.IsItemDeactivatedAfterEdit()) {
+                    if (this.nameBuffers.Remove(tag.Id, out var editedName)) {
+                        this.tagRepository.UpdateTag(new CharacterTag {
+                            Id = tag.Id,
+                            Name = editedName
+                        });
+                    }
                 }
 
                 ImGui.TableNextColumn();

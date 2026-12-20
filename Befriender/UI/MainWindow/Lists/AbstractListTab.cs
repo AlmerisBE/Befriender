@@ -179,6 +179,7 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
                 if (this.groupByGroups) {
                     var allGroups = this.groupRepository.GetGroups();
+                    var validGroupIds = allGroups.Select(g => g.Id).ToHashSet();
 
                     foreach (var group in allGroups) {
                         var groupChars = this.cachedCharacterList.Where(c => c.CustomGroupId == group.Id).ToList();
@@ -189,7 +190,8 @@ public abstract class AbstractListTab : ITab, IDisposable {
                         }
                     }
 
-                    var unassignedChars = this.cachedCharacterList.Where(c => c.CustomGroupId == null).ToList();
+                    // Treat null or orphaned CustomGroupId values as unassigned so characters are never hidden
+                    var unassignedChars = this.cachedCharacterList.Where(c => c.CustomGroupId == null || !validGroupIds.Contains(c.CustomGroupId.Value)).ToList();
                     if (unassignedChars.Count > 0) {
                         if (ImGui.CollapsingHeader($"{this.loc.Translate("Group_Unassigned")} ({unassignedChars.Count})###Group_Unassigned", ImGuiTreeNodeFlags.DefaultOpen)) {
                             this.DrawCharacterTable($"{this.InternalName}_Table_Unassigned", unassignedChars, palette, textOffsetY, false);
@@ -268,8 +270,23 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
         ImGui.PushStyleColor(ImGuiCol.Text, rowColor);
 
+        bool isFirstColumn = true;
         foreach (var col in this.activeColumns) {
             ImGui.TableNextColumn();
+
+            if (isFirstColumn) {
+                isFirstColumn = false;
+                var rowCursorStart = ImGui.GetCursorPos();
+                bool isSelected = this.selectedCharacter == character;
+
+                // Always emit the row selectable and context menu in the first visible column even if Status is hidden
+                if (ImGui.Selectable($"##row_{character.Id}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, 24))) {
+                    this.selectedCharacter = isSelected ? null : character;
+                }
+                ImGui.SetCursorPos(rowCursorStart);
+
+                this.DrawContextMenu(character);
+            }
 
             switch (col) {
                 case ColumnType.Status:
@@ -319,16 +336,6 @@ public abstract class AbstractListTab : ITab, IDisposable {
 
     private void DrawStatusCell(Character character, ThemePalette palette, float textOffsetY, bool isDeleted, bool isNearby) {
         float statusColWidth = ImGui.GetColumnWidth();
-        var cursorStart = ImGui.GetCursorPos();
-        bool isSelected = this.selectedCharacter == character;
-
-        // Use immutable Guid Id instead of ContentId to prevent widget ID collisions on manual contacts
-        if (ImGui.Selectable($"##row_{character.Id}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, 24))) {
-            this.selectedCharacter = isSelected ? null : character;
-        }
-        ImGui.SetCursorPos(cursorStart);
-
-        this.DrawContextMenu(character);
 
         if (isDeleted || (!character.IsActivelyTracked && !isNearby)) {
             ImGui.PushFont(UiBuilder.IconFont);

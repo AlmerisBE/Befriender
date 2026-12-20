@@ -52,7 +52,7 @@ public class Character {
 
     public bool IsSameIdentity(ulong otherContentId, string otherName, uint otherHomeWorldId) {
         if (this.ContentId > 0 && otherContentId > 0) return this.ContentId == otherContentId;
-        if (this.HomeWorldId == otherHomeWorldId && !string.IsNullOrWhiteSpace(otherName) && string.Equals(this.Name, otherName, StringComparison.OrdinalIgnoreCase)) return true;
+        if (this.HomeWorldId > 0 && otherHomeWorldId > 0 && this.HomeWorldId == otherHomeWorldId && !string.IsNullOrWhiteSpace(otherName) && string.Equals(this.Name, otherName, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
 

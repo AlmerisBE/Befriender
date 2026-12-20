@@ -9,9 +9,9 @@ using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using System;
 
 public unsafe class ViewSearchInfoAction : ICharacterAction {
-    private static readonly InfoProxyId[] SearchableProxies = {
-        InfoProxyId.FriendList,
-        InfoProxyId.FreeCompanyMember
+    private static readonly (InfoProxyId ProxyId, uint MaxEntries)[] SearchableProxies = {
+        (InfoProxyId.FriendList, 200),
+        (InfoProxyId.FreeCompanyMember, 1000)
     };
 
     public Guid ActionId { get; } = Guid.Parse("A1000000-0000-0000-0000-000000000025");
@@ -31,16 +31,18 @@ public unsafe class ViewSearchInfoAction : ICharacterAction {
         var infoModule = uiModule->GetInfoModule();
         if (infoModule == null) return;
 
-        foreach (var proxyId in SearchableProxies) {
-            if (TryOpenSearchInfoFromProxy(infoModule, proxyId, character.ContentId)) return;
+        foreach (var (proxyId, maxEntries) in SearchableProxies) {
+            if (TryOpenSearchInfoFromProxy(infoModule, proxyId, maxEntries, character.ContentId)) return;
         }
     }
 
-    private static bool TryOpenSearchInfoFromProxy(InfoModule* infoModule, InfoProxyId proxyId, ulong contentId) {
+    private static bool TryOpenSearchInfoFromProxy(InfoModule* infoModule, InfoProxyId proxyId, uint maxEntries, ulong contentId) {
         var proxy = (InfoProxyCommonList*)infoModule->GetInfoProxyById(proxyId);
         if (proxy == null) return false;
 
         var count = proxy->InfoProxyPageInterface.InfoProxyInterface.GetEntryCount();
+        if (count > maxEntries) return false;
+
         for (uint i = 0; i < count; i++) {
             var entry = proxy->GetEntry(i);
             if (entry != null && entry->ContentId == contentId) {
