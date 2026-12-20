@@ -81,6 +81,7 @@ public class CharacterActionsTests {
 
         Assert.False(marked.IsMarkedForRemoval);
         mockRegistry.Received(1).SaveMasterList();
+        mockRegistry.Received(1).NotifyDataChanged();
     }
 
     [Fact]

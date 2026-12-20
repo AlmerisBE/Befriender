@@ -49,7 +49,8 @@ public class V1LegacyFriendStorageMigrationTests : IDisposable {
                 ""Name"": ""Legacy Friend"",
                 ""HomeWorldId"": 33,
                 ""IsArchived"": false,
-                ""IsMissing"": false
+                ""IsMissing"": false,
+                ""IsMarkedForRemoval"": true
             }
         ]";
         File.WriteAllText(filePath, legacyJson);
@@ -64,6 +65,7 @@ public class V1LegacyFriendStorageMigrationTests : IDisposable {
                 chars.Count() == 1 &&
                 chars.First().Name == "Legacy Friend" &&
                 chars.First().ContentId == 999 &&
+                chars.First().IsMarkedForRemoval &&
                 chars.First().ActiveSourceIds.Contains(Guid.Parse("51000000-0000-0000-0000-000000000001"))
             )
         );
@@ -74,8 +76,9 @@ public class V1LegacyFriendStorageMigrationTests : IDisposable {
     }
 
     [Fact]
-    public void Execute_FailsSafely_WhenFileIsCorrupted() {
-        var migration = new V1LegacyFriendStorageMigration(this.mockPluginInterface, this.mockStorage);
+    public void Execute_FailsSafely_AndLogsError_WhenFileIsCorrupted() {
+        var mockLog = Substitute.For<Dalamud.Plugin.Services.IPluginLog>();
+        var migration = new V1LegacyFriendStorageMigration(this.mockPluginInterface, this.mockStorage, mockLog);
         string filePath = Path.Combine(this.tempDirectory, $"friends_{this.accountIdentity}.json");
 
         File.WriteAllText(filePath, "{ Not a valid JSON array }");
@@ -84,6 +87,7 @@ public class V1LegacyFriendStorageMigrationTests : IDisposable {
 
         Assert.Null(exception);
         this.mockStorage.DidNotReceiveWithAnyArgs().Save(default!, default!, default!);
+        mockLog.Received(1).Error(Arg.Any<Exception>(), Arg.Is<string>(s => s.Contains(this.accountIdentity)));
         Assert.True(File.Exists(filePath)); // File shouldn't be renamed if it failed
     }
 

@@ -58,6 +58,7 @@ public class RemoveConfirmationModalComponent : IDisposable {
             if (ImGui.Button(this.loc.Translate("Action_Confirm"), new Vector2(120, 0))) {
                 this.pendingCharacter.IsMarkedForRemoval = true;
                 this.registry.SaveMasterList();
+                this.registry.NotifyDataChanged();
                 ImGui.CloseCurrentPopup();
                 this.pendingCharacter = null;
             }

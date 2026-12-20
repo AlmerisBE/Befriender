@@ -60,6 +60,28 @@ public class JsonCharacterGroupStorageTests : IDisposable {
         var loadedGroups = storage.Load(characterId).ToList();
 
         Assert.Empty(loadedGroups);
+        Assert.False(File.Exists(filePath));
+        Assert.NotEmpty(Directory.GetFiles(this.tempDirectory, $"groups_{characterId}.json.corrupted.*"));
+    }
+
+    [Fact]
+    public void Load_RecoversFromBackup_AndLogsWarning_WhenPrimaryFileIsCorrupted() {
+        var mockLog = Substitute.For<Dalamud.Plugin.Services.IPluginLog>();
+        var storage = new JsonCharacterGroupStorage(this.mockPluginInterface, mockLog);
+        string characterId = "BackupGroupAccount_123";
+        var group = new CharacterGroup { Id = Guid.NewGuid(), Title = "Recovered Group" };
+
+        storage.Save(characterId, new List<CharacterGroup> { group });
+        storage.Save(characterId, new List<CharacterGroup> { group });
+
+        string filePath = Path.Combine(this.tempDirectory, $"groups_{characterId}.json");
+        File.WriteAllText(filePath, "{ corrupted");
+
+        var loadedGroups = storage.Load(characterId).ToList();
+
+        Assert.Single(loadedGroups);
+        Assert.Equal("Recovered Group", loadedGroups[0].Title);
+        mockLog.Received(1).Warning(Arg.Any<Exception>(), Arg.Is<string>(s => s.Contains("recovered from backup")));
     }
 
     public void Dispose() {

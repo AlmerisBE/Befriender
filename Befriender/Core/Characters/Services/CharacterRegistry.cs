@@ -139,10 +139,10 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
     private void ProcessSourceUpdate(ICharacterSource source) {
         var newlyOnlineCharacters = new List<Character>();
         ulong localContentId = this.localPlayerContext.GetLocalContentId();
+        var sourceState = source.GetCurrentState().ToList();
 
         lock (this.lockObj) {
             var previousOnlineStates = this.masterList.ToDictionary(c => c.Id, c => c.IsOnline);
-            var sourceState = source.GetCurrentState().ToList();
             var processedIds = new HashSet<Guid>();
 
             // 1. Merge incoming data and persist isolated source state
@@ -299,16 +299,22 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
     }
 
     public void RequestRefresh(bool isUserInitiated = false) {
+        List<ICharacterSource> snapshot;
         lock (this.lockObj) {
-            foreach (var source in this.sources) source.RequestRefresh(isUserInitiated);
+            snapshot = this.sources.ToList();
         }
+
+        foreach (var source in snapshot) source.RequestRefresh(isUserInitiated);
     }
 
     public void RequestRefresh(IEnumerable<Guid> sourceIds, bool isUserInitiated = false) {
+        var targetIdSet = sourceIds.ToHashSet();
+        List<ICharacterSource> targetSources;
         lock (this.lockObj) {
-            var targetSources = this.sources.Where(s => sourceIds.Contains(s.SourceId));
-            foreach (var source in targetSources) source.RequestRefresh(isUserInitiated);
+            targetSources = this.sources.Where(s => targetIdSet.Contains(s.SourceId)).ToList();
         }
+
+        foreach (var source in targetSources) source.RequestRefresh(isUserInitiated);
     }
 
     public void NotifyDataChanged() {

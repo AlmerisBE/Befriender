@@ -10,6 +10,7 @@ public class MigrationService : IMigrationService {
     private IEnumerable<IMigration> migrations;
     private IPluginLog pluginLog;
     private HashSet<string> migratedAccounts = new();
+    private readonly object lockObj = new();
 
     public MigrationService(IEnumerable<IMigration> migrations, IPluginLog pluginLog) {
         this.migrations = migrations;
@@ -17,22 +18,28 @@ public class MigrationService : IMigrationService {
     }
 
     public void RunMigrations(string accountIdentity) {
-        if (string.IsNullOrEmpty(accountIdentity) || this.migratedAccounts.Contains(accountIdentity)) {
+        if (string.IsNullOrEmpty(accountIdentity)) {
             return;
         }
 
-        var orderedMigrations = this.migrations.OrderBy(m => m.TargetVersion).ToList();
+        lock (this.lockObj) {
+            if (this.migratedAccounts.Contains(accountIdentity)) {
+                return;
+            }
 
-        foreach (var migration in orderedMigrations) {
-            try {
-                migration.Execute(accountIdentity);
+            var orderedMigrations = this.migrations.OrderBy(m => m.TargetVersion).ToList();
+
+            foreach (var migration in orderedMigrations) {
+                try {
+                    migration.Execute(accountIdentity);
+                }
+                catch (Exception ex) {
+                    this.pluginLog.Error(ex, $"Migration V{migration.TargetVersion} failed for account {accountIdentity}");
+                    return; // Stop execution to prevent data corruption down the line
+                }
             }
-            catch (Exception ex) {
-                this.pluginLog.Error(ex, $"Migration V{migration.TargetVersion} failed for account {accountIdentity}");
-                return; // Stop execution to prevent data corruption down the line
-            }
+
+            this.migratedAccounts.Add(accountIdentity);
         }
-
-        this.migratedAccounts.Add(accountIdentity);
     }
 }

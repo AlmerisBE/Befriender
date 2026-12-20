@@ -92,10 +92,24 @@ public unsafe class NativeFriendListWindowService : IFriendListWindowController,
     }
 
     private bool TryCloseVisibleContainerAddon() {
-        if (this.trackedParentAddonId != 0 && this.TryCloseAddonById(this.trackedParentAddonId)) return true;
+        if (this.trackedParentAddonId != 0) {
+            ushort parentId = this.trackedParentAddonId;
+            this.trackedParentAddonId = 0;
+            if (this.TryCloseAddonById(parentId)) return true;
+        }
 
         foreach (var containerName in ContainerAddonNames) {
             if (this.TryCloseAddonByName(containerName)) return true;
+        }
+
+        return false;
+    }
+
+    internal static bool IsContainerAddonName(string? addonName) {
+        if (string.IsNullOrEmpty(addonName)) return false;
+
+        foreach (var containerName in ContainerAddonNames) {
+            if (string.Equals(addonName, containerName, StringComparison.Ordinal)) return true;
         }
 
         return false;
@@ -138,6 +152,9 @@ public unsafe class NativeFriendListWindowService : IFriendListWindowController,
 
         var addon = unitMgr->GetAddonById(addonId);
         if (addon == null || !addon->IsVisible) return false;
+
+        // Guard against recycled AddonIds pointing to an unrelated UI window
+        if (!IsContainerAddonName(addon->NameString)) return false;
 
         addon->Close(true);
         return true;

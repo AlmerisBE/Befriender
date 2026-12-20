@@ -169,4 +169,41 @@ public class NativeFriendListWindowServiceTests {
         Assert.False(result);
         Assert.Equal(0, service.MainCommandExecutions);
     }
+
+    [Theory]
+    [InlineData("Social", true)]
+    [InlineData("SocialBase", true)]
+    [InlineData("PartyFinder", false)]
+    [InlineData("RetainerList", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsContainerAddonName_OnlyMatchesSocialContainers(string? addonName, bool expected) {
+        Assert.Equal(expected, NativeFriendListWindowService.IsContainerAddonName(addonName));
+    }
+
+    [Fact]
+    public void CloseFriendList_ClearsTrackedParentAddonId_WhenCloseAttemptFails() {
+        using var service = this.CreateService();
+        service.FriendListVisible = true;
+        service.FriendListParentId = 42;
+        service.VisibleAddonNames.Add("Social");
+
+        // Trigger tracking of parentId 42 via IsFriendListOpen
+        Assert.True(service.IsFriendListOpen);
+
+        // First CloseFriendList tries stale/unavailable ID 42, clears it, and falls back to Social by name
+        service.CloseFriendList();
+        Assert.Empty(service.ClosedAddonIds);
+        Assert.Single(service.ClosedAddonNames, "Social");
+
+        // Second CloseFriendList must not reuse stale ID 42 even if that ID is later recycled
+        service.VisibleAddonIds.Add(42);
+        service.FriendListVisible = true;
+        service.FriendListParentId = 0;
+        service.VisibleAddonNames.Add("Social");
+
+        service.CloseFriendList();
+        Assert.Empty(service.ClosedAddonIds);
+        Assert.Equal(2, service.ClosedAddonNames.Count);
+    }
 }

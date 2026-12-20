@@ -158,21 +158,21 @@ public unsafe class NaviMapOverlayWindow : Window {
         bool isLocked = false;
 
         try {
-            var lockNode = naviMap->AtkUnitBase.GetNodeById(4);
-            if (lockNode != null) {
-                var lockComp = lockNode->GetComponent();
-                if (lockComp != null) {
-                    var checkBox = (AtkComponentCheckBox*)lockComp;
-                    isLocked = checkBox->IsChecked;
-                }
-            }
-
             if (naviMap->AtkUnitBase.UldManager.LoadedState == AtkLoadState.Loaded) {
+                var lockNode = naviMap->AtkUnitBase.GetNodeById(4);
+                if (lockNode != null && (ushort)lockNode->Type >= 1000) {
+                    var lockComp = lockNode->GetComponent();
+                    if (lockComp != null && lockComp->GetComponentType() == ComponentType.CheckBox) {
+                        var checkBox = (AtkComponentCheckBox*)lockComp;
+                        isLocked = checkBox->IsChecked;
+                    }
+                }
+
                 var rotNode = naviMap->AtkUnitBase.GetNodeById(8);
                 if (rotNode != null) rotation = rotNode->Rotation;
 
                 var mapResNode = naviMap->AtkUnitBase.GetNodeById(18);
-                if (mapResNode != null) {
+                if (mapResNode != null && (ushort)mapResNode->Type >= 1000) {
                     var mapComp = mapResNode->GetComponent();
                     if (mapComp != null) {
                         var imageNode = mapComp->GetImageNodeById(6);
@@ -181,8 +181,8 @@ public unsafe class NaviMapOverlayWindow : Window {
                 }
             }
         }
-        catch {
-            // Failsafe to bypass unexpected native memory states during UI reloading
+        catch (Exception ex) {
+            this.pluginLog.Debug(ex, "[NaviMapOverlay] Skipped reading native minimap state during UI transition.");
         }
 
         var agentMap = AgentMap.Instance();

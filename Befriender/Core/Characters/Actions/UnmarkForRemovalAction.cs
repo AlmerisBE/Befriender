@@ -23,5 +23,6 @@ public class UnmarkForRemovalAction : ICharacterAction {
     public void Execute(Character character) {
         character.IsMarkedForRemoval = false;
         this.registry.SaveMasterList();
+        this.registry.NotifyDataChanged();
     }
 }

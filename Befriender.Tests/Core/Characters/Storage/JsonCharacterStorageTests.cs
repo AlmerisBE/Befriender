@@ -82,7 +82,33 @@ public class JsonCharacterStorageTests : IDisposable {
 
         Assert.Single(loaded);
         Assert.Equal("Recovered Hero", loaded[0].Name);
+        Assert.False(File.Exists(primaryPath)); // Corrupted primary was quarantined
+        Assert.NotEmpty(Directory.GetFiles(this.tempDirectory, $"MasterCharacterList_{accountIdentity}.json.corrupted.*"));
         this.mockPluginLog.Received(1).Warning(Arg.Any<Exception>(), Arg.Is<string>(s => s.Contains("recovered from backup")));
+
+        // Subsequent save must keep valid backup intact rather than copying corrupted primary bytes
+        storage.Save("MasterCharacterList", accountIdentity, loaded);
+        string backupPath = $"{primaryPath}.bak";
+        Assert.True(File.Exists(backupPath));
+        Assert.Contains("Recovered Hero", File.ReadAllText(backupPath));
+    }
+
+    [Fact]
+    public void Load_QuarantinesCorruptedPrimary_WhenBackupIsAlsoCorrupted() {
+        var storage = new JsonCharacterStorage(this.mockPluginInterface, this.mockPluginLog);
+        string accountIdentity = "BothCorrupt_33";
+        string primaryPath = Path.Combine(this.tempDirectory, $"MasterCharacterList_{accountIdentity}.json");
+        string backupPath = $"{primaryPath}.bak";
+
+        File.WriteAllText(primaryPath, "{ corrupted primary");
+        File.WriteAllText(backupPath, "{ corrupted backup");
+
+        var loaded = storage.Load("MasterCharacterList", accountIdentity).ToList();
+
+        Assert.Empty(loaded);
+        Assert.False(File.Exists(primaryPath));
+        Assert.NotEmpty(Directory.GetFiles(this.tempDirectory, $"MasterCharacterList_{accountIdentity}.json.corrupted.*"));
+        this.mockPluginLog.Received(1).Error(Arg.Any<Exception>(), Arg.Is<string>(s => s.Contains("quarantined")));
     }
 
     [Fact]

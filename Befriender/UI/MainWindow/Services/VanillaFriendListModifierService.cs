@@ -12,6 +12,8 @@ using System.Collections.Generic;
 using System.Linq;
 
 public unsafe class VanillaFriendListModifierService : IDisposable {
+    private const int MaxTraversalDepth = 16;
+
     private struct NodeState {
         public string Text;
         public ByteColor Color;
@@ -26,7 +28,7 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
     private List<nint> staleKeysToRemove = new();
     private nint trackedAddonAddress = nint.Zero;
 
-    private HashSet<string> cachedMarkedCharacters = new(StringComparer.OrdinalIgnoreCase);
+    private volatile HashSet<string> cachedMarkedCharacters = new(StringComparer.OrdinalIgnoreCase);
 
     public VanillaFriendListModifierService(IAddonLifecycle addonLifecycle, ICharacterRegistry registry, IPluginLog pluginLog) {
         this.addonLifecycle = addonLifecycle;
@@ -70,8 +72,9 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
                 this.trackedAddonAddress = addonAddress;
             }
 
-            if (this.cachedMarkedCharacters.Count > 0 || this.originalNodeStates.Count > 0) {
-                this.TraverseAndColor(&addon->UldManager, this.cachedMarkedCharacters);
+            var markedNames = this.cachedMarkedCharacters;
+            if (markedNames.Count > 0 || this.originalNodeStates.Count > 0) {
+                this.TraverseAndColor(&addon->UldManager, markedNames, 0, true);
             }
 
             this.CleanupStaleNodes();
@@ -81,18 +84,29 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
         }
     }
 
-    private void TraverseAndColor(AtkUldManager* uldManager, HashSet<string> markedNames) {
-        if (uldManager == null) return;
+    private void TraverseAndColor(AtkUldManager* uldManager, HashSet<string> markedNames, int depth, bool parentVisible) {
+        if (uldManager == null || depth > MaxTraversalDepth) return;
 
         for (int i = 0; i < uldManager->NodeListCount; i++) {
             var node = uldManager->NodeList[i];
-            if (node == null || !node->IsVisible()) continue;
+            if (node == null) continue;
+
+            bool isVisible = parentVisible && node->IsVisible();
 
             if (node->Type == NodeType.Text) {
                 var textNode = (AtkTextNode*)node;
                 var nodePtr = (nint)textNode;
-                byte* stringPtr = (byte*)textNode->NodeText.StringPtr;
 
+                if (!isVisible) {
+                    // Restore original color before node is recycled for another entry or dropped as stale
+                    if (this.originalNodeStates.TryGetValue(nodePtr, out var hiddenState)) {
+                        textNode->TextColor = hiddenState.Color;
+                        this.originalNodeStates.Remove(nodePtr);
+                    }
+                    continue;
+                }
+
+                byte* stringPtr = (byte*)textNode->NodeText.StringPtr;
                 if (stringPtr != null) {
                     var text = MemoryHelper.ReadSeStringNullTerminated((nint)stringPtr).TextValue.Trim();
 
@@ -113,9 +127,9 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
                     }
                 }
             }
-            else if ((ushort)node->Type >= 1000) {
+            else if ((ushort)node->Type >= 1000 && (isVisible || this.originalNodeStates.Count > 0)) {
                 var compNode = (AtkComponentNode*)node;
-                if (compNode->Component != null) this.TraverseAndColor(&compNode->Component->UldManager, markedNames);
+                if (compNode->Component != null) this.TraverseAndColor(&compNode->Component->UldManager, markedNames, depth + 1, isVisible);
             }
         }
     }

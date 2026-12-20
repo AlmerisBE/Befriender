@@ -4,6 +4,7 @@ using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Characters.Models;
 using Befriender.Core.Migrations.Contracts;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -12,17 +13,22 @@ using System.Text.Json;
 public class V1LegacyFriendStorageMigration : IMigration {
     private IDalamudPluginInterface pluginInterface;
     private ICharacterStorage characterStorage;
+    private IPluginLog? pluginLog;
 
     public int TargetVersion => 1;
 
-    public V1LegacyFriendStorageMigration(IDalamudPluginInterface pluginInterface, ICharacterStorage characterStorage) {
+    public V1LegacyFriendStorageMigration(IDalamudPluginInterface pluginInterface, ICharacterStorage characterStorage, IPluginLog? pluginLog = null) {
         this.pluginInterface = pluginInterface;
         this.characterStorage = characterStorage;
+        this.pluginLog = pluginLog;
     }
 
     public void Execute(string accountIdentity) {
         string legacyPath = Path.Combine(this.pluginInterface.ConfigDirectory.FullName, $"friends_{accountIdentity}.json");
+        MigrateLegacyFile(legacyPath, accountIdentity, this.characterStorage, this.pluginLog);
+    }
 
+    internal static void MigrateLegacyFile(string legacyPath, string accountIdentity, ICharacterStorage characterStorage, IPluginLog? pluginLog = null) {
         if (!File.Exists(legacyPath)) {
             return;
         }
@@ -68,6 +74,7 @@ public class V1LegacyFriendStorageMigration : IMigration {
                         Tags = profile.Tags ?? new List<Guid>(),
                         PreviousNames = profile.PreviousNames ?? new List<string>(),
                         Notes = profile.Notes ?? string.Empty,
+                        IsMarkedForRemoval = profile.IsMarkedForRemoval,
                         GrandCompany = profile.GrandCompany,
                         IsTrackedForNotifications = profile.IsTrackedForNotifications
                     };
@@ -79,13 +86,13 @@ public class V1LegacyFriendStorageMigration : IMigration {
                     characters.Add(character);
                 }
 
-                this.characterStorage.Save("MasterCharacterList", accountIdentity, characters);
+                characterStorage.Save("MasterCharacterList", accountIdentity, characters);
             }
 
             File.Move(legacyPath, $"{legacyPath}.migrated");
         }
-        catch {
-            // Failsafe
+        catch (Exception ex) {
+            pluginLog?.Error(ex, $"Failed to migrate legacy friends file '{legacyPath}' for account {accountIdentity}.");
         }
     }
 

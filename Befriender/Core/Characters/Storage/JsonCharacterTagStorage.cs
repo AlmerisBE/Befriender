@@ -13,6 +13,7 @@ public class JsonCharacterTagStorage : ICharacterTagStorage {
     private IDalamudPluginInterface pluginInterface;
     private IPluginLog pluginLog;
     private JsonSerializerOptions jsonOptions;
+    private readonly object ioLock = new();
 
     public JsonCharacterTagStorage(IDalamudPluginInterface pluginInterface, IPluginLog pluginLog) {
         this.pluginInterface = pluginInterface;
@@ -33,23 +34,32 @@ public class JsonCharacterTagStorage : ICharacterTagStorage {
             return new List<CharacterTag>();
         }
 
-        string path = this.GetFilePath(characterId);
-        if (!File.Exists(path) && !File.Exists($"{path}.bak")) {
+        lock (this.ioLock) {
+            string path = this.GetFilePath(characterId);
+            if (!File.Exists(path) && !File.Exists($"{path}.bak")) {
+                return new List<CharacterTag>();
+            }
+
+            if (AtomicFileHelper.TryReadJsonWithBackup<List<CharacterTag>>(path, this.jsonOptions, out var tags, out var primaryError, out bool recoveredFromBackup)) {
+                if (recoveredFromBackup) {
+                    string? quarantinedPath = AtomicFileHelper.QuarantineCorruptedFile(path);
+                    string quarantineInfo = quarantinedPath != null ? $" Corrupted file moved to '{quarantinedPath}'." : string.Empty;
+                    if (primaryError != null) {
+                        this.pluginLog.Warning(primaryError, $"Primary character tags storage corrupted for character {characterId}; recovered from backup.{quarantineInfo}");
+                    }
+                    else {
+                        this.pluginLog.Warning($"Primary character tags storage missing or null for character {characterId}; recovered from backup.{quarantineInfo}");
+                    }
+                }
+                return tags ?? new List<CharacterTag>();
+            }
+
+            if (primaryError != null) {
+                this.pluginLog.Error(primaryError, $"Failed to load character tags from disk for character {characterId}; unreadable primary file was quarantined to preserve backup.");
+            }
+
             return new List<CharacterTag>();
         }
-
-        if (AtomicFileHelper.TryReadJsonWithBackup<List<CharacterTag>>(path, this.jsonOptions, out var tags, out var primaryError)) {
-            if (primaryError != null) {
-                this.pluginLog.Warning(primaryError, $"Primary character tags storage corrupted for character {characterId}; recovered from backup.");
-            }
-            return tags ?? new List<CharacterTag>();
-        }
-
-        if (primaryError != null) {
-            this.pluginLog.Error(primaryError, $"Failed to load character tags from disk for character {characterId}");
-        }
-
-        return new List<CharacterTag>();
     }
 
     public void Save(string characterId, IEnumerable<CharacterTag> tags) {
@@ -57,14 +67,16 @@ public class JsonCharacterTagStorage : ICharacterTagStorage {
             return;
         }
 
-        string path = this.GetFilePath(characterId);
+        lock (this.ioLock) {
+            string path = this.GetFilePath(characterId);
 
-        try {
-            string json = JsonSerializer.Serialize(tags, this.jsonOptions);
-            AtomicFileHelper.WriteAllTextAtomic(path, json);
-        }
-        catch (Exception ex) {
-            this.pluginLog.Error(ex, $"Failed to save character tags to disk for character {characterId}");
+            try {
+                string json = JsonSerializer.Serialize(tags, this.jsonOptions);
+                AtomicFileHelper.WriteAllTextAtomic(path, json);
+            }
+            catch (Exception ex) {
+                this.pluginLog.Error(ex, $"Failed to save character tags to disk for character {characterId}");
+            }
         }
     }
 }
