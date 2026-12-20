@@ -1,4 +1,4 @@
-﻿namespace Befriender.Tests.Core.Characters.Storage;
+namespace Befriender.Tests.Core.Characters.Storage;
 
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -57,6 +57,32 @@ public class JsonCharacterStorageTests : IDisposable {
         Assert.Equal(character.Name, loaded.Name);
         Assert.True(loaded.SourceSpecificData.ContainsKey(sourceId));
         Assert.Equal("TestValue", loaded.SourceSpecificData[sourceId]["TestKey"]);
+        Assert.False(File.Exists(Path.Combine(this.tempDirectory, $"MasterCharacterList_{accountIdentity}.json.tmp")));
+    }
+
+    [Fact]
+    public void Load_RecoversFromBackup_WhenPrimaryFileIsCorrupted() {
+        var storage = new JsonCharacterStorage(this.mockPluginInterface, this.mockPluginLog);
+        string accountIdentity = "BackupUser_33";
+        var originalCharacter = new Character {
+            Id = Guid.NewGuid(),
+            Name = "Recovered Hero",
+            ContentId = 987654321,
+            HomeWorldId = 33
+        };
+
+        // First save creates primary; second save rotates previous valid snapshot to .bak
+        storage.Save("MasterCharacterList", accountIdentity, new List<Character> { originalCharacter });
+        storage.Save("MasterCharacterList", accountIdentity, new List<Character> { originalCharacter });
+
+        string primaryPath = Path.Combine(this.tempDirectory, $"MasterCharacterList_{accountIdentity}.json");
+        File.WriteAllText(primaryPath, "{ corrupted truncated json");
+
+        var loaded = storage.Load("MasterCharacterList", accountIdentity).ToList();
+
+        Assert.Single(loaded);
+        Assert.Equal("Recovered Hero", loaded[0].Name);
+        this.mockPluginLog.Received(1).Warning(Arg.Any<Exception>(), Arg.Is<string>(s => s.Contains("recovered from backup")));
     }
 
     [Fact]

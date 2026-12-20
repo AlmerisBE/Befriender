@@ -1,4 +1,4 @@
-﻿namespace Befriender.UI.MainWindow.Services;
+namespace Befriender.UI.MainWindow.Services;
 
 using Befriender.Core.Characters.Contracts;
 using Dalamud.Game.Addon.Lifecycle;
@@ -24,6 +24,7 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
     private Dictionary<nint, NodeState> originalNodeStates = new();
     private HashSet<nint> activeNodesThisFrame = new();
     private List<nint> staleKeysToRemove = new();
+    private nint trackedAddonAddress = nint.Zero;
 
     private HashSet<string> cachedMarkedCharacters = new(StringComparer.OrdinalIgnoreCase);
 
@@ -34,6 +35,7 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
 
         this.registry.RegistryUpdated += this.UpdateMarkedCharactersCache;
         this.addonLifecycle.RegisterListener(AddonEvent.PreDraw, "FriendList", this.OnFriendListPreDraw);
+        this.addonLifecycle.RegisterListener(AddonEvent.PreFinalize, "FriendList", this.OnFriendListPreFinalize);
 
         this.UpdateMarkedCharactersCache();
     }
@@ -45,17 +47,33 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
+    private void OnFriendListPreFinalize(AddonEvent type, AddonArgs args) {
+        this.originalNodeStates.Clear();
+        this.activeNodesThisFrame.Clear();
+        this.trackedAddonAddress = nint.Zero;
+    }
+
     private void OnFriendListPreDraw(AddonEvent type, AddonArgs args) {
         try {
             this.activeNodesThisFrame.Clear();
 
-            var addon = (AtkUnitBase*)args.Addon.Address;
+            var addonAddress = args.Addon.Address;
+            var addon = (AtkUnitBase*)addonAddress;
             if (addon == null || !addon->IsVisible) {
                 this.originalNodeStates.Clear();
+                this.trackedAddonAddress = nint.Zero;
                 return;
             }
 
-            if (this.cachedMarkedCharacters.Count > 0) this.TraverseAndColor(&addon->UldManager, this.cachedMarkedCharacters);
+            if (addonAddress != this.trackedAddonAddress) {
+                this.originalNodeStates.Clear();
+                this.trackedAddonAddress = addonAddress;
+            }
+
+            if (this.cachedMarkedCharacters.Count > 0 || this.originalNodeStates.Count > 0) {
+                this.TraverseAndColor(&addon->UldManager, this.cachedMarkedCharacters);
+            }
+
             this.CleanupStaleNodes();
         }
         catch (Exception ex) {
@@ -72,14 +90,13 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
 
             if (node->Type == NodeType.Text) {
                 var textNode = (AtkTextNode*)node;
+                var nodePtr = (nint)textNode;
                 byte* stringPtr = (byte*)textNode->NodeText.StringPtr;
 
                 if (stringPtr != null) {
                     var text = MemoryHelper.ReadSeStringNullTerminated((nint)stringPtr).TextValue.Trim();
 
                     if (!string.IsNullOrEmpty(text) && markedNames.Contains(text)) {
-                        var nodePtr = (nint)textNode;
-
                         if (!this.originalNodeStates.TryGetValue(nodePtr, out var state) || state.Text != text) {
                             this.originalNodeStates[nodePtr] = new NodeState {
                                 Text = text,
@@ -89,6 +106,10 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
 
                         textNode->TextColor = new ByteColor { A = 255, R = 255, G = 75, B = 75 };
                         this.activeNodesThisFrame.Add(nodePtr);
+                    }
+                    else if (this.originalNodeStates.TryGetValue(nodePtr, out var previousState)) {
+                        textNode->TextColor = previousState.Color;
+                        this.originalNodeStates.Remove(nodePtr);
                     }
                 }
             }
@@ -105,19 +126,7 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
         this.staleKeysToRemove.Clear();
 
         foreach (var kvp in this.originalNodeStates) {
-            if (!this.activeNodesThisFrame.Contains(kvp.Key)) {
-                var nodePtr = kvp.Key;
-                var state = kvp.Value;
-                var textNode = (AtkTextNode*)nodePtr;
-                byte* stringPtr = (byte*)textNode->NodeText.StringPtr;
-
-                if (stringPtr != null) {
-                    var text = MemoryHelper.ReadSeStringNullTerminated((nint)stringPtr).TextValue.Trim();
-                    if (string.Equals(text, state.Text, StringComparison.OrdinalIgnoreCase)) textNode->TextColor = state.Color;
-                }
-
-                this.staleKeysToRemove.Add(nodePtr);
-            }
+            if (!this.activeNodesThisFrame.Contains(kvp.Key)) this.staleKeysToRemove.Add(kvp.Key);
         }
 
         foreach (var key in this.staleKeysToRemove) this.originalNodeStates.Remove(key);
@@ -126,7 +135,9 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
     public void Dispose() {
         this.registry.RegistryUpdated -= this.UpdateMarkedCharactersCache;
         this.addonLifecycle.UnregisterListener(AddonEvent.PreDraw, "FriendList", this.OnFriendListPreDraw);
+        this.addonLifecycle.UnregisterListener(AddonEvent.PreFinalize, "FriendList", this.OnFriendListPreFinalize);
         this.originalNodeStates.Clear();
         this.activeNodesThisFrame.Clear();
+        this.trackedAddonAddress = nint.Zero;
     }
 }

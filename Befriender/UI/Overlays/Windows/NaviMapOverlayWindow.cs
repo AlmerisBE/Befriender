@@ -185,7 +185,10 @@ public unsafe class NaviMapOverlayWindow : Window {
             // Failsafe to bypass unexpected native memory states during UI reloading
         }
 
-        float sizeFactor = this.gameDataService.GetMapSizeFactor(AgentMap.Instance()->CurrentMapId);
+        var agentMap = AgentMap.Instance();
+        if (agentMap == null) return;
+
+        float sizeFactor = this.gameDataService.GetMapSizeFactor(agentMap->CurrentMapId);
         float maxRadius = mapWidth * 0.315f;
 
         var color = ImGui.GetColorU32(this.themeService.CurrentPalette.StatusFallbackOnline);

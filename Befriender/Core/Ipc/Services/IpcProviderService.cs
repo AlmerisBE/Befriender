@@ -1,4 +1,4 @@
-﻿namespace Befriender.Core.Ipc.Services;
+namespace Befriender.Core.Ipc.Services;
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Characters.Models;
@@ -8,6 +8,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -21,7 +22,7 @@ public class IpcProviderService : IIpcProviderService, IDisposable {
     private ICallGateProvider<string, string, int, bool>? registerSourceProvider;
     private ICallGateProvider<string, string, bool>? updateSourceProvider;
 
-    private Dictionary<string, DynamicIpcSource> externalSources = new();
+    private ConcurrentDictionary<Guid, DynamicIpcSource> externalSources = new();
     private JsonSerializerOptions jsonOptions;
 
     public IpcProviderService(IDalamudPluginInterface pluginInterface, ICharacterRegistry registry, IPluginLog pluginLog) {
@@ -66,12 +67,11 @@ public class IpcProviderService : IIpcProviderService, IDisposable {
             return false;
         }
 
-        if (this.externalSources.ContainsKey(sourceGuidStr)) {
+        var source = new DynamicIpcSource(sourceId, sourceName, priority);
+        if (!this.externalSources.TryAdd(sourceId, source)) {
             return true;
         }
 
-        var source = new DynamicIpcSource(sourceId, sourceName, priority);
-        this.externalSources[sourceGuidStr] = source;
         this.registry.RegisterSource(source);
 
         this.pluginLog.Debug($"[IPC] External source registered: {sourceName} ({sourceId})");
@@ -79,7 +79,11 @@ public class IpcProviderService : IIpcProviderService, IDisposable {
     }
 
     private bool UpdateExternalSourceData(string sourceGuidStr, string jsonData) {
-        if (!this.externalSources.TryGetValue(sourceGuidStr, out var source)) {
+        if (!Guid.TryParse(sourceGuidStr, out var sourceId)) {
+            return false;
+        }
+
+        if (!this.externalSources.TryGetValue(sourceId, out var source)) {
             return false;
         }
 
@@ -113,5 +117,11 @@ public class IpcProviderService : IIpcProviderService, IDisposable {
         this.getCharactersProvider?.UnregisterFunc();
         this.registerSourceProvider?.UnregisterFunc();
         this.updateSourceProvider?.UnregisterFunc();
+
+        foreach (var sourceId in this.externalSources.Keys) {
+            this.registry.UnregisterSource(sourceId);
+        }
+
+        this.externalSources.Clear();
     }
 }

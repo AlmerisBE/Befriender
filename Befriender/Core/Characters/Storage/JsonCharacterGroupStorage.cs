@@ -1,4 +1,4 @@
-﻿namespace Befriender.Core.Characters.Storage;
+namespace Befriender.Core.Characters.Storage;
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Characters.Models;
@@ -30,17 +30,15 @@ public class JsonCharacterGroupStorage : ICharacterGroupStorage {
         }
 
         var filePath = this.GetFilePath(characterId);
-        if (!File.Exists(filePath)) {
+        if (!File.Exists(filePath) && !File.Exists($"{filePath}.bak")) {
             return new List<CharacterGroup>();
         }
 
-        try {
-            var json = File.ReadAllText(filePath);
-            return JsonSerializer.Deserialize<List<CharacterGroup>>(json, this.jsonOptions) ?? new List<CharacterGroup>();
+        if (AtomicFileHelper.TryReadJsonWithBackup<List<CharacterGroup>>(filePath, this.jsonOptions, out var groups, out _)) {
+            return groups ?? new List<CharacterGroup>();
         }
-        catch {
-            return new List<CharacterGroup>();
-        }
+
+        return new List<CharacterGroup>();
     }
 
     public void Save(string characterId, IEnumerable<CharacterGroup> groups) {
@@ -50,6 +48,6 @@ public class JsonCharacterGroupStorage : ICharacterGroupStorage {
 
         var filePath = this.GetFilePath(characterId);
         var json = JsonSerializer.Serialize(groups, this.jsonOptions);
-        File.WriteAllText(filePath, json);
+        AtomicFileHelper.WriteAllTextAtomic(filePath, json);
     }
 }
