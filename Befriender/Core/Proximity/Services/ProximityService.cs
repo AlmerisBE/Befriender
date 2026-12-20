@@ -81,10 +81,11 @@ public class ProximityService : IProximityService, IDisposable {
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
-        var now = DateTime.Now;
-        if ((now - this.lastScanTime).TotalSeconds < 2.0) return;
+        var nowUtc = DateTime.UtcNow;
+        if ((nowUtc - this.lastScanTime).TotalSeconds < 2.0) return;
 
-        this.lastScanTime = now;
+        this.lastScanTime = nowUtc;
+        var now = DateTime.Now;
 
         var config = this.configService.GetConfig();
         if (!config.EnableProximityDetection) {

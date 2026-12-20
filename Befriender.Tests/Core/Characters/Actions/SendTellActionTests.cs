@@ -33,4 +33,24 @@ public class SendTellActionTests {
         // Bonus TDD : Verify the exact command string passed to the native abstraction!
         mockChatBoxService.Received(1).SendMessage("/tell John Doe@Cerberus ");
     }
+
+    [Fact]
+    public void CanExecuteAndExecute_RequireValidHomeWorldIdAndWorldName() {
+        var mockGameDataService = Substitute.For<IGameDataService>();
+        var mockChatBoxService = Substitute.For<IChatBoxService>();
+        var action = new SendTellAction(mockGameDataService, mockChatBoxService);
+
+        var missingWorld = new Character { Name = "No World", HomeWorldId = 0 };
+        var validChar = new Character { Name = "Has World", HomeWorldId = 42 };
+
+        Assert.False(action.CanExecute(missingWorld));
+        Assert.True(action.CanExecute(validChar));
+
+        action.Execute(missingWorld);
+        mockChatBoxService.DidNotReceiveWithAnyArgs().SendMessage(default!);
+
+        mockGameDataService.GetWorldName(42).Returns(string.Empty);
+        action.Execute(validChar);
+        mockChatBoxService.DidNotReceiveWithAnyArgs().SendMessage(default!);
+    }
 }

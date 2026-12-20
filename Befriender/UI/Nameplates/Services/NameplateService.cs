@@ -1,6 +1,7 @@
 ﻿namespace Befriender.UI.Nameplates.Services;
 
 using Befriender.Core.Characters.Contracts;
+using Befriender.Core.Characters.Models;
 using Befriender.Core.Configuration.Contracts;
 using Befriender.Core.Logging.Contracts;
 using Befriender.UI.Nameplates.Contracts;
@@ -10,14 +11,27 @@ using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 
 public class NameplateService : INameplateService, IDisposable {
+    private sealed class NameWorldComparer : IEqualityComparer<(string Name, uint HomeWorldId)> {
+        public bool Equals((string Name, uint HomeWorldId) x, (string Name, uint HomeWorldId) y) {
+            return x.HomeWorldId == y.HomeWorldId && string.Equals(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public int GetHashCode((string Name, uint HomeWorldId) obj) {
+            return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Name), obj.HomeWorldId);
+        }
+    }
+
+    private static readonly NameWorldComparer LookupComparer = new();
+
     private INamePlateGui namePlateGui;
     private ICharacterRegistry registry;
     private IConfigurationService configService;
     private ILoggerService logger;
+
+    private volatile Dictionary<(string Name, uint HomeWorldId), Character> characterLookup = new(LookupComparer);
 
     public NameplateService(
         INamePlateGui namePlateGui,
@@ -30,8 +44,21 @@ public class NameplateService : INameplateService, IDisposable {
         this.configService = configService;
         this.logger = logger;
 
+        this.RebuildLookupCache();
+        this.registry.RegistryUpdated += this.RebuildLookupCache;
+
         this.logger.Info("[NameplateService] Initializing and subscribing to OnNamePlateUpdate.");
         this.namePlateGui.OnNamePlateUpdate += this.HandleNamePlateUpdate;
+    }
+
+    private void RebuildLookupCache() {
+        var lookup = new Dictionary<(string Name, uint HomeWorldId), Character>(LookupComparer);
+        foreach (var character in this.registry.GetAllCharacters()) {
+            if (!string.IsNullOrEmpty(character.Name) && character.HomeWorldId > 0) {
+                lookup[(character.Name, character.HomeWorldId)] = character;
+            }
+        }
+        this.characterLookup = lookup;
     }
 
     private (SeString, SeString) CreateColorWrapper(Vector4 color) {
@@ -51,7 +78,8 @@ public class NameplateService : INameplateService, IDisposable {
         var config = this.configService.GetConfig();
         if (!config.EnableOthersNameplateColor) return;
 
-        var characters = this.registry.GetAllCharacters();
+        var lookup = this.characterLookup;
+        if (lookup.Count == 0) return;
 
         foreach (var handler in handlers) {
             var player = handler.PlayerCharacter;
@@ -59,10 +87,9 @@ public class NameplateService : INameplateService, IDisposable {
 
             var name = player.Name.TextValue;
             var worldId = player.HomeWorld.RowId;
+            if (string.IsNullOrEmpty(name) || worldId == 0) continue;
 
-            var match = characters.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal) && c.HomeWorldId == worldId);
-
-            if (match != null && !match.IsActivelyTracked) {
+            if (lookup.TryGetValue((name, worldId), out var match) && !match.IsActivelyTracked) {
                 // Must generate a new SeString instance per handler to prevent native engine memory tangling
                 var wrapper = this.CreateColorWrapper(config.OthersNameplateColor);
 
@@ -83,5 +110,6 @@ public class NameplateService : INameplateService, IDisposable {
     public void Dispose() {
         this.logger.Info("[NameplateService] Disposing and unsubscribing from OnNamePlateUpdate.");
         this.namePlateGui.OnNamePlateUpdate -= this.HandleNamePlateUpdate;
+        this.registry.RegistryUpdated -= this.RebuildLookupCache;
     }
 }

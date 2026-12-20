@@ -59,7 +59,7 @@ public class AutomationService : IDisposable {
         int max = Math.Clamp(config.MaxSyncIntervalMinutes, min, 60);
 
         int delayMinutes = this.random.Next(min, max + 1);
-        this.NextPeriodicSyncTime = DateTime.Now.AddMinutes(delayMinutes);
+        this.NextPeriodicSyncTime = DateTime.UtcNow.AddMinutes(delayMinutes);
     }
 
     private void OnLogout(int type, int code) {
@@ -71,7 +71,7 @@ public class AutomationService : IDisposable {
     private void OnLogin() {
         if (this.configService.GetConfig().SyncOnLogin) {
             this.fullRefreshPending = true;
-            this.refreshTriggerTime = DateTime.Now.Add(this.LoginDelay);
+            this.refreshTriggerTime = DateTime.UtcNow.Add(this.LoginDelay);
         }
         this.ScheduleNextPeriodicSync();
     }
@@ -79,7 +79,7 @@ public class AutomationService : IDisposable {
     private void OnTerritoryChanged(uint territoryId) {
         if (this.configService.GetConfig().SyncOnTerritoryChange) {
             this.fullRefreshPending = true;
-            this.refreshTriggerTime = DateTime.Now.Add(this.TerritoryDelay);
+            this.refreshTriggerTime = DateTime.UtcNow.Add(this.TerritoryDelay);
         }
     }
 
@@ -98,7 +98,7 @@ public class AutomationService : IDisposable {
 
         if (sourcesAdded || this.pendingSourcesToRefresh.Count > 0) {
             if (!this.fullRefreshPending) {
-                this.refreshTriggerTime = DateTime.Now.Add(this.departureDelay);
+                this.refreshTriggerTime = DateTime.UtcNow.Add(this.departureDelay);
             }
         }
     }
@@ -106,10 +106,12 @@ public class AutomationService : IDisposable {
     private void OnFrameworkUpdate(IFramework fw) {
         if (!this.clientState.IsLoggedIn) return;
 
-        if (this.refreshTriggerTime.HasValue && DateTime.Now >= this.refreshTriggerTime.Value) {
+        var now = DateTime.UtcNow;
+
+        if (this.refreshTriggerTime.HasValue && now >= this.refreshTriggerTime.Value) {
             // Safely postpone the sync if the client is still transitioning (loading screens)
             if (this.condition[ConditionFlag.BetweenAreas] || this.condition[ConditionFlag.BetweenAreas51]) {
-                this.refreshTriggerTime = DateTime.Now.AddSeconds(2);
+                this.refreshTriggerTime = now.AddSeconds(2);
                 return;
             }
 
@@ -126,9 +128,9 @@ public class AutomationService : IDisposable {
             }
         }
 
-        if (DateTime.Now >= this.NextPeriodicSyncTime) {
+        if (now >= this.NextPeriodicSyncTime) {
             if (this.condition[ConditionFlag.BetweenAreas] || this.condition[ConditionFlag.BetweenAreas51]) {
-                this.NextPeriodicSyncTime = DateTime.Now.AddSeconds(10);
+                this.NextPeriodicSyncTime = now.AddSeconds(10);
                 return;
             }
             this.registry.RequestRefresh(false);

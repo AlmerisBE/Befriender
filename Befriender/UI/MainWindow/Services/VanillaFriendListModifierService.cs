@@ -106,6 +106,14 @@ public unsafe class VanillaFriendListModifierService : IDisposable {
                     continue;
                 }
 
+                if (markedNames.Count == 0) {
+                    if (this.originalNodeStates.TryGetValue(nodePtr, out var previousState)) {
+                        textNode->TextColor = previousState.Color;
+                        this.originalNodeStates.Remove(nodePtr);
+                    }
+                    continue;
+                }
+
                 byte* stringPtr = (byte*)textNode->NodeText.StringPtr;
                 if (stringPtr != null) {
                     var text = MemoryHelper.ReadSeStringNullTerminated((nint)stringPtr).TextValue.Trim();

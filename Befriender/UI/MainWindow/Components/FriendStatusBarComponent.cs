@@ -50,7 +50,7 @@ public class FriendStatusBarComponent : IDisposable {
     }
 
     private void OnRegistryUpdated() {
-        this.lastSyncTime = DateTime.Now;
+        this.lastSyncTime = DateTime.UtcNow;
         this.RecalculateCounts();
     }
 
@@ -106,7 +106,8 @@ public class FriendStatusBarComponent : IDisposable {
         string syncText;
         if (isCurrentlySyncing) syncText = this.loc.Translate("Status_Scanning");
         else {
-            var diff = DateTime.Now - this.lastSyncTime;
+            var diff = DateTime.UtcNow - this.lastSyncTime;
+            if (diff < TimeSpan.Zero) diff = TimeSpan.Zero;
             string timeStr;
 
             if (diff.TotalDays >= 1) timeStr = this.loc.Translate("Status_DaysAgo", (int)diff.TotalDays);

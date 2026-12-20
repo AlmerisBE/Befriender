@@ -24,6 +24,8 @@ public class CharacterProfilePanelComponent {
     private IThemeService themeService;
 
     private string notesBuffer = string.Empty;
+    private bool notesDirty = false;
+    private Character? currentCharacter = null;
     private Guid currentCharacterId = Guid.Empty;
 
     public CharacterProfilePanelComponent(
@@ -49,8 +51,17 @@ public class CharacterProfilePanelComponent {
     public void Draw(float panelWidth, float panelHeight, Character character, Action onClose) {
         if (ImGui.BeginChild("ProfilePanel", new Vector2(panelWidth, panelHeight), true)) {
             if (this.currentCharacterId != character.Id) {
+                // Flush pending note edits before switching to another character
+                if (this.notesDirty && this.currentCharacter != null) {
+                    this.currentCharacter.Notes = this.notesBuffer;
+                    this.characterRegistry.SaveMasterList();
+                    this.characterRegistry.NotifyDataChanged();
+                }
+
+                this.currentCharacter = character;
                 this.currentCharacterId = character.Id;
                 this.notesBuffer = character.Notes ?? string.Empty;
+                this.notesDirty = false;
             }
 
             bool isDeleted = string.IsNullOrEmpty(character.Name);
@@ -74,7 +85,7 @@ public class CharacterProfilePanelComponent {
 
                     for (int i = 0; i < actions.Count; i++) {
                         var action = actions[i];
-                        int buttonId = unchecked((int)action.Icon ^ character.Id.GetHashCode());
+                        int buttonId = unchecked(action.ActionId.GetHashCode() ^ character.Id.GetHashCode());
 
                         if (ImGuiComponents.IconButton(buttonId, action.Icon)) action.Execute(character);
                         if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.loc.Translate(action.InternalName));
@@ -102,6 +113,7 @@ public class CharacterProfilePanelComponent {
                 if (ImGui.Combo($"##groupSelect_{character.Id}", ref currentIndex, groupNames.ToArray(), groupNames.Count)) {
                     character.CustomGroupId = currentIndex == 0 ? null : groups[currentIndex - 1].Id;
                     this.characterRegistry.SaveMasterList();
+                    this.characterRegistry.NotifyDataChanged();
                 }
 
                 ImGui.Spacing();
@@ -124,6 +136,7 @@ public class CharacterProfilePanelComponent {
                         if (ImGuiComponents.IconButton(unchecked(tag.Id.GetHashCode() ^ character.Id.GetHashCode()), FontAwesomeIcon.Times)) {
                             character.Tags.Remove(tag.Id);
                             this.characterRegistry.SaveMasterList();
+                            this.characterRegistry.NotifyDataChanged();
                         }
                         ImGui.EndGroup();
 
@@ -141,6 +154,7 @@ public class CharacterProfilePanelComponent {
                             if (ImGui.Selectable(tag.Name)) {
                                 character.Tags.Add(tag.Id);
                                 this.characterRegistry.SaveMasterList();
+                                this.characterRegistry.NotifyDataChanged();
                             }
                         }
                         ImGui.EndCombo();
@@ -173,12 +187,16 @@ public class CharacterProfilePanelComponent {
 
                     ImGui.Text($"{this.loc.Translate("Column_Location")}: {displayLocation}");
 
-                    string lastSeenStr = character.IsOnline ? this.loc.Translate("Profile_Online") : (character.LastSeenAt == DateTime.MinValue ? this.loc.Translate("Profile_Unknown") : this.loc.Translate("Profile_DaysAgo", (int)(DateTime.Now - character.LastSeenAt).TotalDays));
-
-                    if (!character.IsOnline && character.LastSeenAt != DateTime.MinValue) {
+                    string lastSeenStr;
+                    if (character.IsOnline) lastSeenStr = this.loc.Translate("Profile_Online");
+                    else if (character.LastSeenAt == DateTime.MinValue) lastSeenStr = this.loc.Translate("Profile_Unknown");
+                    else {
                         var diff = DateTime.Now - character.LastSeenAt;
-                        if (diff.TotalDays < 1 && diff.TotalHours >= 1) lastSeenStr = this.loc.Translate("Profile_HoursAgo", (int)diff.TotalHours);
-                        else if (diff.TotalHours < 1) lastSeenStr = this.loc.Translate("Profile_MinsAgo", (int)diff.TotalMinutes);
+                        if (diff < TimeSpan.Zero) diff = TimeSpan.Zero;
+
+                        if (diff.TotalDays >= 1) lastSeenStr = this.loc.Translate("Profile_DaysAgo", (int)diff.TotalDays);
+                        else if (diff.TotalHours >= 1) lastSeenStr = this.loc.Translate("Profile_HoursAgo", (int)diff.TotalHours);
+                        else lastSeenStr = this.loc.Translate("Profile_MinsAgo", (int)diff.TotalMinutes);
                     }
 
                     ImGui.Text($"{this.loc.Translate("Profile_LastSeen")}: {lastSeenStr}");
@@ -225,6 +243,7 @@ public class CharacterProfilePanelComponent {
                         if (ImGuiComponents.IconButton(FontAwesomeIcon.CheckDouble)) {
                             character.IsFantasiaDetected = false;
                             this.characterRegistry.SaveMasterList();
+                            this.characterRegistry.NotifyDataChanged();
                         }
                         if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.loc.Translate("Action_ClearFantasia"));
                     }
@@ -283,10 +302,14 @@ public class CharacterProfilePanelComponent {
                 }
 
                 if (ImGui.CollapsingHeader(this.loc.Translate("Section_Notes"), ImGuiTreeNodeFlags.DefaultOpen)) {
-                    ImGui.InputTextMultiline("##notes", ref this.notesBuffer, 2048, new Vector2(-1, 100));
+                    if (ImGui.InputTextMultiline("##notes", ref this.notesBuffer, 2048, new Vector2(-1, 100))) {
+                        this.notesDirty = true;
+                    }
                     if (ImGui.IsItemDeactivatedAfterEdit()) {
                         character.Notes = this.notesBuffer;
+                        this.notesDirty = false;
                         this.characterRegistry.SaveMasterList();
+                        this.characterRegistry.NotifyDataChanged();
                     }
                     ImGui.Spacing();
                 }

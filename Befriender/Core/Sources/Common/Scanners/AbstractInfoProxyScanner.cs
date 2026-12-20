@@ -87,18 +87,27 @@ public abstract unsafe class AbstractInfoProxyScanner : IInfoProxyScanner {
             var entry = proxy->GetEntry(i);
             if (entry == null) continue;
 
-            byte firstChar = entry->Name.IsEmpty ? (byte)0 : entry->Name[0];
-
             hash = unchecked((hash ^ entry->ContentId) * 1099511628211UL);
             hash = unchecked((hash ^ (ulong)entry->State) * 1099511628211UL);
             hash = unchecked((hash ^ entry->Location) * 1099511628211UL);
             hash = unchecked((hash ^ entry->Job) * 1099511628211UL);
             hash = unchecked((hash ^ entry->CurrentWorld) * 1099511628211UL);
             hash = unchecked((hash ^ entry->HomeWorld) * 1099511628211UL);
-            hash = unchecked((hash ^ firstChar) * 1099511628211UL);
+            hash = unchecked((hash ^ (byte)entry->Languages) * 1099511628211UL);
+            hash = unchecked((hash ^ (byte)entry->GrandCompany) * 1099511628211UL);
+            hash = HashNullTerminatedSpan(hash, entry->Name);
+            hash = HashNullTerminatedSpan(hash, entry->FCTag);
         }
 
         return hash;
+    }
+
+    private static ulong HashNullTerminatedSpan(ulong hash, ReadOnlySpan<byte> span) {
+        foreach (byte b in span) {
+            if (b == 0) break;
+            hash = unchecked((hash ^ b) * 1099511628211UL);
+        }
+        return unchecked((hash ^ 0xFFUL) * 1099511628211UL);
     }
 
     public virtual void RequestServerUpdate() {

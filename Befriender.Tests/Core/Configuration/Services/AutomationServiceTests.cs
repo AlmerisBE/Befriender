@@ -70,9 +70,9 @@ public class AutomationServiceTests {
         using var service = new AutomationService(mockClientState, mockConfigService, mockRegistry, mockProximity, mockFramework, mockCondition);
 
         // Invalid interval values must be clamped safely instead of triggering every frame or overflowing
-        Assert.True(service.NextPeriodicSyncTime > DateTime.Now.AddSeconds(30));
+        Assert.True(service.NextPeriodicSyncTime > DateTime.UtcNow.AddSeconds(30));
 
-        service.NextPeriodicSyncTime = DateTime.Now.AddMilliseconds(-10);
+        service.NextPeriodicSyncTime = DateTime.UtcNow.AddMilliseconds(-10);
         mockFramework.Update += Raise.Event<IFramework.OnUpdateDelegate>(mockFramework);
 
         mockRegistry.Received(1).RequestRefresh(false);

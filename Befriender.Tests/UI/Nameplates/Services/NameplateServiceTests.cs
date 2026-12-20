@@ -19,9 +19,15 @@ public class NameplateServiceTests {
         var service = new NameplateService(mockNamePlateGui, mockRegistry, mockConfig, mockLogger);
 
         mockNamePlateGui.Received(1).OnNamePlateUpdate += Arg.Any<INamePlateGui.OnPlateUpdateDelegate>();
+        mockRegistry.Received(1).GetAllCharacters();
+
+        mockRegistry.RegistryUpdated += Raise.Event<System.Action>();
+        mockRegistry.Received(2).GetAllCharacters();
 
         service.Dispose();
 
         mockNamePlateGui.Received(1).OnNamePlateUpdate -= Arg.Any<INamePlateGui.OnPlateUpdateDelegate>();
+        mockRegistry.RegistryUpdated += Raise.Event<System.Action>();
+        mockRegistry.Received(2).GetAllCharacters();
     }
 }

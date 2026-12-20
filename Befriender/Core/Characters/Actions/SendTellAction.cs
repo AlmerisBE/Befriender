@@ -20,11 +20,15 @@ public class SendTellAction : ICharacterAction {
     }
 
     public bool CanExecute(Character character) {
-        return !string.IsNullOrEmpty(character.Name);
+        return !string.IsNullOrEmpty(character.Name) && character.HomeWorldId > 0;
     }
 
     public void Execute(Character character) {
+        if (string.IsNullOrEmpty(character.Name) || character.HomeWorldId == 0) return;
+
         var worldName = this.gameDataService.GetWorldName(character.HomeWorldId);
+        if (string.IsNullOrWhiteSpace(worldName)) return;
+
         string command = $"/tell {character.Name}@{worldName} ";
 
         this.chatBoxService.SendMessage(command);

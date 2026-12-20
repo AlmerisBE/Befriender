@@ -55,7 +55,7 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
 
     public void RequestRefresh(bool isUserInitiated) {
         this.isManualRefreshPending = true;
-        this.timeoutTime = DateTime.Now.Add(this.RefreshTimeout);
+        this.timeoutTime = DateTime.UtcNow.Add(this.RefreshTimeout);
         this.DispatchRefreshRequest(isUserInitiated);
         this.RaiseDataUpdated();
     }
@@ -67,7 +67,7 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
 
     protected void ScheduleImmediatePassiveScan() {
         this.isManualRefreshPending = true;
-        this.timeoutTime = DateTime.Now;
+        this.timeoutTime = DateTime.UtcNow;
     }
 
     protected void ForceImmediateRefresh() {
@@ -90,7 +90,7 @@ public abstract class AbstractPolledCharacterSource : ICharacterSource, IDisposa
     private void OnFrameworkUpdate(IFramework fw) {
         this.OnTick();
 
-        var now = DateTime.Now;
+        var now = DateTime.UtcNow;
         ulong currentHash = this.baseScanner.GetStateHash();
 
         if (currentHash != this.lastStateHash) {
