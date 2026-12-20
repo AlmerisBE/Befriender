@@ -333,25 +333,24 @@ public class CharacterRegistry : ICharacterRegistry, IDisposable {
                 if (locationId > 0 && existing.AddedLocationId == 0) existing.AddedLocationId = locationId;
 
                 this.SaveMasterList();
-                this.NotifyDataChanged();
-                return true;
             }
+            else {
+                var newCharacter = new Character {
+                    Id = Guid.NewGuid(),
+                    ContentId = contentId,
+                    Name = sanitizedName,
+                    HomeWorldId = homeWorldId,
+                    AddedAt = DateTime.Now,
+                    AddedLocationId = locationId,
+                    LastSeenAt = DateTime.Now,
+                    IsOnline = true
+                };
 
-            var newCharacter = new Character {
-                Id = Guid.NewGuid(),
-                ContentId = contentId,
-                Name = sanitizedName,
-                HomeWorldId = homeWorldId,
-                AddedAt = DateTime.Now,
-                AddedLocationId = locationId,
-                LastSeenAt = DateTime.Now,
-                IsOnline = true
-            };
+                newCharacter.AssociatedLocalPlayerIds.Add(currentLocalPlayerId);
 
-            newCharacter.AssociatedLocalPlayerIds.Add(currentLocalPlayerId);
-
-            this.masterList.Add(newCharacter);
-            this.SaveMasterList();
+                this.masterList.Add(newCharacter);
+                this.SaveMasterList();
+            }
         }
 
         this.NotifyDataChanged();

@@ -1,4 +1,4 @@
-﻿namespace Befriender.Core.Characters.Storage;
+namespace Befriender.Core.Characters.Storage;
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Characters.Models;
@@ -34,18 +34,22 @@ public class JsonCharacterStorage : ICharacterStorage {
         }
 
         string filePath = this.GetFilePath(storeName, accountIdentity);
-        if (!File.Exists(filePath)) {
+        if (!File.Exists(filePath) && !File.Exists($"{filePath}.bak")) {
             return new List<Character>();
         }
 
-        try {
-            string json = File.ReadAllText(filePath);
-            return JsonSerializer.Deserialize<List<Character>>(json, this.jsonOptions) ?? new List<Character>();
+        if (AtomicFileHelper.TryReadJsonWithBackup<List<Character>>(filePath, this.jsonOptions, out var characters, out var primaryError)) {
+            if (primaryError != null) {
+                this.pluginLog.Warning(primaryError, $"Primary character storage corrupted for {storeName}_{accountIdentity}; recovered from backup.");
+            }
+            return characters ?? new List<Character>();
         }
-        catch (Exception ex) {
-            this.pluginLog.Error(ex, $"Failed to load character storage for {storeName}_{accountIdentity}");
-            return new List<Character>();
+
+        if (primaryError != null) {
+            this.pluginLog.Error(primaryError, $"Failed to load character storage for {storeName}_{accountIdentity}");
         }
+
+        return new List<Character>();
     }
 
     public void Save(string storeName, string accountIdentity, IEnumerable<Character> characters) {
@@ -56,13 +60,8 @@ public class JsonCharacterStorage : ICharacterStorage {
         string filePath = this.GetFilePath(storeName, accountIdentity);
 
         try {
-            var directory = Path.GetDirectoryName(filePath);
-            if (directory != null && !Directory.Exists(directory)) {
-                Directory.CreateDirectory(directory);
-            }
-
             string json = JsonSerializer.Serialize(characters, this.jsonOptions);
-            File.WriteAllText(filePath, json);
+            AtomicFileHelper.WriteAllTextAtomic(filePath, json);
         }
         catch (Exception ex) {
             this.pluginLog.Error(ex, $"Failed to save character storage for {storeName}_{accountIdentity}");

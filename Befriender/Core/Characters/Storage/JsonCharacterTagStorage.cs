@@ -1,4 +1,4 @@
-﻿namespace Befriender.Core.Characters.Storage;
+namespace Befriender.Core.Characters.Storage;
 
 using Befriender.Core.Characters.Contracts;
 using Befriender.Core.Characters.Models;
@@ -34,20 +34,19 @@ public class JsonCharacterTagStorage : ICharacterTagStorage {
         }
 
         string path = this.GetFilePath(characterId);
-        if (!File.Exists(path)) {
+        if (!File.Exists(path) && !File.Exists($"{path}.bak")) {
             return new List<CharacterTag>();
         }
 
-        try {
-            string json = File.ReadAllText(path);
-            var tags = JsonSerializer.Deserialize<List<CharacterTag>>(json, this.jsonOptions);
-
-            if (tags != null) {
-                return tags;
+        if (AtomicFileHelper.TryReadJsonWithBackup<List<CharacterTag>>(path, this.jsonOptions, out var tags, out var primaryError)) {
+            if (primaryError != null) {
+                this.pluginLog.Warning(primaryError, $"Primary character tags storage corrupted for character {characterId}; recovered from backup.");
             }
+            return tags ?? new List<CharacterTag>();
         }
-        catch (Exception ex) {
-            this.pluginLog.Error(ex, $"Failed to load character tags from disk for character {characterId}");
+
+        if (primaryError != null) {
+            this.pluginLog.Error(primaryError, $"Failed to load character tags from disk for character {characterId}");
         }
 
         return new List<CharacterTag>();
@@ -62,7 +61,7 @@ public class JsonCharacterTagStorage : ICharacterTagStorage {
 
         try {
             string json = JsonSerializer.Serialize(tags, this.jsonOptions);
-            File.WriteAllText(path, json);
+            AtomicFileHelper.WriteAllTextAtomic(path, json);
         }
         catch (Exception ex) {
             this.pluginLog.Error(ex, $"Failed to save character tags to disk for character {characterId}");
